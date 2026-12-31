@@ -105,9 +105,8 @@ import { LabsView } from './views/LabsView';
 import { McqStudioView } from './views/McqStudioView';
 import { NotesView } from './views/NotesView';
 import { TimetableView } from './views/TimetableView';
-
-const HERO_ART_URL = '/src/assets/images/arcade_hero_splash_1798729704762.jpg';
-const AVATAR_ART_URL = '/src/assets/images/arcade_avatar_emblem_1798729705871.jpg';
+import HERO_ART_URL from './assets/images/arcade_hero_splash_1798729704762.jpg';
+import AVATAR_ART_URL from './assets/images/arcade_avatar_emblem_1798729705871.jpg';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Home', icon: Home },
@@ -424,8 +423,14 @@ export default function App() {
     setAuthError(null);
     try {
       await signInWithGoogle();
-    } catch {
-      setAuthError('Google Sign-In was cancelled or blocked. Try again.');
+    } catch (err: unknown) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthError(`Domain "${host}" is not authorized in Firebase Auth. Add it under Authentication → Settings → Authorized domains.`);
+      } else {
+        setAuthError('Google Sign-In was cancelled or blocked. Try again.');
+      }
     } finally {
       setSigningIn(false);
     }

@@ -4,8 +4,7 @@ import { BugZapSnake, SyntaxMemoryFlip } from '../components/MiniGames';
 import { VoiceInput, VoiceTextarea } from '../components/VoiceField';
 import { getFileBlob, makeStorageKey, saveFileBlob, stripExtension } from '../lib/fileVault';
 import { FUN_KINDS, isSafeHttpUrl, MAX_LEN, type FunItem, type FunKind } from '../types';
-
-const FUN_BANNER_URL = '/src/assets/images/fun_corner_banner_1798729707127.jpg';
+import FUN_BANNER_URL from '../assets/images/fun_corner_banner_1798729707127.jpg';
 
 interface FunCornerViewProps {
   items: FunItem[];

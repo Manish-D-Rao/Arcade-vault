@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Gamepad2, Play, Trophy } from 'lucide-react';
 import { SEM6_META } from '../data/sem6Data';
 import { sfx } from '../lib/audioFx';
-
-const HERO_ART_URL = '/src/assets/images/arcade_hero_splash_1798729704762.jpg';
-const AVATAR_ART_URL = '/src/assets/images/arcade_avatar_emblem_1798729705871.jpg';
+import HERO_ART_URL from '../assets/images/arcade_hero_splash_1798729704762.jpg';
+import AVATAR_ART_URL from '../assets/images/arcade_avatar_emblem_1798729705871.jpg';
 
 interface ArcadeStartScreenProps {
   playerName: string;
