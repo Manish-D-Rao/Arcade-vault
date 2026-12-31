@@ -2,6 +2,7 @@ import * as mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { MAX_LEN, type McqDeckJson, type McqQuestion } from '../types';
+import { getApiUrl } from './apiConfig';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -367,7 +368,7 @@ async function postExtract(
   payload: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
-  const res = await fetch('/api/mcq/extract', {
+  const res = await fetch(getApiUrl('/api/mcq/extract'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -580,7 +581,7 @@ export async function generateMcqExplanation(opts: {
   answerIndex: number;
   wrongIndex?: number | null;
 }): Promise<string> {
-  const res = await fetch('/api/mcq/explain', {
+  const res = await fetch(getApiUrl('/api/mcq/explain'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

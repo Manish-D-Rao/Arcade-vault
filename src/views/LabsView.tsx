@@ -22,6 +22,7 @@ import {
   type LabProgram,
   type LabStatus,
 } from '../types';
+import { getApiUrl } from '../lib/apiConfig';
 
 interface LabsViewProps {
   labs: LabProgram[];
@@ -57,7 +58,7 @@ async function requestLabClarification(payload: {
   selectedSnippet: string;
   question: string;
 }): Promise<string> {
-  const res = await fetch('/api/lab/clarify', {
+  const res = await fetch(getApiUrl('/api/lab/clarify'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
