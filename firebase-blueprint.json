@@ -1,0 +1,598 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile, RPG progression, unlockable theme selection, and mini-game high scores.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "xp": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "streakCount": {
+          "type": "number"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "dailyQuestDate": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "completedQuestIds": {
+          "type": "array",
+          "description": "Bounded list of completed quest IDs for the current day (max 10)."
+        },
+        "dailyXpEarned": {
+          "type": "number"
+        },
+        "activeTheme": {
+          "type": "string",
+          "enum": ["arcade", "zine", "mint", "synth", "amber", "champion"]
+        },
+        "bestSnakeScore": {
+          "type": "number"
+        },
+        "bestMemoryMoves": {
+          "type": "number"
+        },
+        "starterPackLoaded": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "xp",
+        "level",
+        "streakCount",
+        "lastActiveDate",
+        "dailyQuestDate",
+        "completedQuestIds",
+        "dailyXpEarned",
+        "activeTheme",
+        "bestSnakeScore",
+        "bestMemoryMoves",
+        "starterPackLoaded",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimetableEntry": {
+      "title": "TimetableEntry",
+      "description": "Weekly college class, lab, tutorial, or study slot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "day": {
+          "type": "string",
+          "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "instructor": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Lecture", "Lab", "Tutorial", "Study"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "day",
+        "startTime",
+        "endTime",
+        "subject",
+        "room",
+        "instructor",
+        "kind",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LabProgram": {
+      "title": "LabProgram",
+      "description": "Formatted lab program snippet with tags, notes, and viva readiness.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "experimentNo": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "language": {
+          "type": "string",
+          "enum": ["C", "C++", "Java", "Python", "JavaScript", "SQL", "HTML/CSS"]
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short lab tags."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Tested", "Viva Ready"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "experimentNo",
+        "language",
+        "code",
+        "notes",
+        "tags",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NoteItem": {
+      "title": "NoteItem",
+      "description": "Bite-sized college note with optional flashcard Q/A.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short note tags."
+        },
+        "isFlashcard": {
+          "type": "boolean"
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "mastery": {
+          "type": "number"
+        },
+        "lastReviewedAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "content",
+        "tags",
+        "isFlashcard",
+        "question",
+        "answer",
+        "mastery",
+        "lastReviewedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InterviewItem": {
+      "title": "InterviewItem",
+      "description": "Interview prep card covering DSA, Core CS, HR, or Projects.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["DSA", "Core CS", "HR", "Projects"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Medium", "Hard"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["To Prep", "Practicing", "Confident"]
+        },
+        "approach": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short interview tags."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "category",
+        "difficulty",
+        "status",
+        "approach",
+        "link",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileRecord": {
+      "title": "FileRecord",
+      "description": "Metadata index for uploaded papers, PDFs, images, and linked files stored via IndexedDB or external URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["PDF", "Image", "Code", "Text", "Link"]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short file tags."
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "storageKey": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "fileName",
+        "mimeType",
+        "kind",
+        "sizeBytes",
+        "subject",
+        "notes",
+        "tags",
+        "externalUrl",
+        "storageKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FunItem": {
+      "title": "FunItem",
+      "description": "Meme note, playlist, video, link, or image reference inside Fun Corner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Meme Note", "Link", "Playlist", "Video", "Image"]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "storageKey": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "kind",
+        "content",
+        "url",
+        "storageKey",
+        "tag",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "McqDeck": {
+      "title": "McqDeck",
+      "description": "Metadata for a saved MCQ deck converted from PDF/Word or imported from JSON.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sourceName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "totalCount": {
+          "type": "number"
+        },
+        "answeredCount": {
+          "type": "number"
+        },
+        "lastPracticeScore": {
+          "type": "number"
+        },
+        "lastPracticeTotal": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "sourceName",
+        "totalCount",
+        "answeredCount",
+        "lastPracticeScore",
+        "lastPracticeTotal",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "McqDeckPayload": {
+      "title": "McqDeckPayload",
+      "description": "Lazy-loaded JSON array payload holding all questions for a saved MCQ deck.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deckId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionsJson": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "deckId",
+        "questionsJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile, XP, streaks, active unlockable theme, and game high scores."
+    },
+    "/users/{userId}/timetable/{entryId}": {
+      "schema": { "$ref": "#/entities/TimetableEntry" },
+      "description": "User's weekly timetable classes and labs."
+    },
+    "/users/{userId}/labs/{labId}": {
+      "schema": { "$ref": "#/entities/LabProgram" },
+      "description": "User's formatted lab programs and viva notes."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteItem" },
+      "description": "User's bite-sized notes and quick-review flashcards."
+    },
+    "/users/{userId}/interviews/{itemId}": {
+      "schema": { "$ref": "#/entities/InterviewItem" },
+      "description": "User's interview prep tracker items."
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/FileRecord" },
+      "description": "Metadata index for uploaded papers, PDFs, images, and linked files."
+    },
+    "/users/{userId}/funItems/{itemId}": {
+      "schema": { "$ref": "#/entities/FunItem" },
+      "description": "User's fun corner memes, links, playlists, and videos."
+    },
+    "/users/{userId}/mcqDecks/{deckId}": {
+      "schema": { "$ref": "#/entities/McqDeck" },
+      "description": "User's saved MCQ deck metadata across subjects."
+    },
+    "/users/{userId}/mcqDecks/{deckId}/payload/{payloadId}": {
+      "schema": { "$ref": "#/entities/McqDeckPayload" },
+      "description": "Lazy-loaded validated MCQ JSON payload for a deck."
+    }
+  }
+}

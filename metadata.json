@@ -1,0 +1,6 @@
+{
+  "name": "ArcadeVault",
+  "description": "A playful retro comic-arcade personal college inventory for your timetable, formatted lab programs, bite-sized notes with flashcards and Read Aloud, interview prep, ongoing file uploads, voice dictation, and mini-games.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

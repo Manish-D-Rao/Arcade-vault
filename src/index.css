@@ -1,0 +1,697 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Pixelify Sans", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Unlockable Theme 1: Arcade Cabinet (Default, Lv 1) */
+:root,
+[data-theme="arcade"] {
+  --bg-canvas: #0E111C;
+  --bg-panel: #181E32;
+  --bg-surface: #202844;
+  --bg-recessed: #0B0E18;
+  --text-main: #F1F5F9;
+  --text-muted: #9AA6C2;
+  --text-on-accent: #09101C;
+  --ink: #05070D;
+  --border-color: #2E3A5E;
+  --shadow-color: #05070D;
+  --accent-primary: #22D3EE;
+  --accent-primary-hover: #67E8F9;
+  --accent-secondary: #F472B6;
+  --accent-success: #34D399;
+  --accent-warn: #FBBF24;
+  --accent-danger: #FB7185;
+  --dot-color: rgba(255, 255, 255, 0.045);
+}
+
+/* Unlockable Theme 2: Sunday Zine (Lv 2 · 150 XP) */
+[data-theme="zine"] {
+  --bg-canvas: #FDF6E3;
+  --bg-panel: #FFFFFF;
+  --bg-surface: #F5ECD2;
+  --bg-recessed: #EDE3C4;
+  --text-main: #111827;
+  --text-muted: #4B5563;
+  --text-on-accent: #FFFFFF;
+  --ink: #111827;
+  --border-color: #111827;
+  --shadow-color: #111827;
+  --accent-primary: #2563EB;
+  --accent-primary-hover: #1D4ED8;
+  --accent-secondary: #E11D48;
+  --accent-success: #059669;
+  --accent-warn: #D97706;
+  --accent-danger: #DC2626;
+  --dot-color: rgba(17, 24, 39, 0.07);
+}
+
+/* Unlockable Theme 3: Handheld Mint (Lv 3 · 400 XP) */
+[data-theme="mint"] {
+  --bg-canvas: #D8E8CD;
+  --bg-panel: #EDF6E5;
+  --bg-surface: #C8DDB9;
+  --bg-recessed: #BDD5AC;
+  --text-main: #132A1A;
+  --text-muted: #35543D;
+  --text-on-accent: #EDF6E5;
+  --ink: #132A1A;
+  --border-color: #132A1A;
+  --shadow-color: #132A1A;
+  --accent-primary: #15803D;
+  --accent-primary-hover: #166534;
+  --accent-secondary: #0F766E;
+  --accent-success: #166534;
+  --accent-warn: #B45309;
+  --accent-danger: #B91C1C;
+  --dot-color: rgba(19, 42, 26, 0.075);
+}
+
+/* Unlockable Theme 4: Synth Dusk (Lv 4 · 750 XP) */
+[data-theme="synth"] {
+  --bg-canvas: #18122B;
+  --bg-panel: #251C3F;
+  --bg-surface: #322654;
+  --bg-recessed: #120D21;
+  --text-main: #F8FAFC;
+  --text-muted: #B8B2D4;
+  --text-on-accent: #18122B;
+  --ink: #0C0817;
+  --border-color: #493878;
+  --shadow-color: #0C0817;
+  --accent-primary: #FB923C;
+  --accent-primary-hover: #FDBA74;
+  --accent-secondary: #38BDF8;
+  --accent-success: #4ADE80;
+  --accent-warn: #FDE047;
+  --accent-danger: #FB7185;
+  --dot-color: rgba(255, 255, 255, 0.05);
+}
+
+/* Unlockable Theme 5: Amber CRT (Lv 5 · Project Crunch · 1050 XP) */
+[data-theme="amber"] {
+  --bg-canvas: #17120E;
+  --bg-panel: #241B15;
+  --bg-surface: #33261D;
+  --bg-recessed: #120E0B;
+  --text-main: #FEF3C7;
+  --text-muted: #C7B293;
+  --text-on-accent: #17120E;
+  --ink: #0A0705;
+  --border-color: #543D2C;
+  --shadow-color: #0A0705;
+  --accent-primary: #FBBF24;
+  --accent-primary-hover: #FCD34D;
+  --accent-secondary: #FB923C;
+  --accent-success: #4ADE80;
+  --accent-warn: #FDE047;
+  --accent-danger: #FB7185;
+  --dot-color: rgba(251, 191, 36, 0.06);
+}
+
+/* Unlockable Theme 6: Gold Cartridge (Lv 6 · Finals Cleared · 1500 XP) */
+[data-theme="champion"] {
+  --bg-canvas: #FFFBEB;
+  --bg-panel: #FFFFFF;
+  --bg-surface: #FEF3C7;
+  --bg-recessed: #FDE68A;
+  --text-main: #18181B;
+  --text-muted: #52525B;
+  --text-on-accent: #18181B;
+  --ink: #18181B;
+  --border-color: #18181B;
+  --shadow-color: #18181B;
+  --accent-primary: #EAB308;
+  --accent-primary-hover: #FACC15;
+  --accent-secondary: #4F46E5;
+  --accent-success: #059669;
+  --accent-warn: #D97706;
+  --accent-danger: #DC2626;
+  --dot-color: rgba(24, 24, 27, 0.065);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--dot-color) 1.25px, transparent 1.25px);
+  background-size: 18px 18px;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tactile Comic-Zine Panels */
+.comic-panel {
+  background-color: var(--bg-panel);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 0 var(--shadow-color);
+  border-radius: 12px;
+}
+
+.comic-panel-sm {
+  background-color: var(--bg-panel);
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 0 var(--shadow-color);
+  border-radius: 10px;
+}
+
+.comic-panel-flat {
+  background-color: var(--bg-surface);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+}
+
+/* Tactile Chunky Buttons */
+.comic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 0 var(--shadow-color);
+  border-radius: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 140ms ease;
+  cursor: pointer;
+}
+
+.comic-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 0 var(--shadow-color);
+}
+
+.comic-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 0 var(--shadow-color);
+}
+
+.comic-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.comic-btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--text-on-accent);
+}
+
+.comic-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+.comic-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-main);
+}
+
+.comic-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-panel);
+}
+
+.comic-btn-danger {
+  background-color: var(--accent-danger);
+  color: #111827;
+}
+
+/* Comic Inputs */
+.comic-input {
+  background-color: var(--bg-recessed);
+  color: var(--text-main);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.comic-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.comic-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-primary);
+}
+
+/* Visible Focus Ring */
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Card click hover lift */
+.comic-card-interactive {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.comic-card-interactive:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 0 var(--shadow-color);
+}
+
+/* Boss-bar segmented stripe */
+.boss-bar-fill {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.16) 0px,
+    rgba(255, 255, 255, 0.16) 8px,
+    transparent 8px,
+    transparent 16px
+  );
+  transition: width 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Toast pop */
+@keyframes toastPop {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-pop {
+  animation: toastPop 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Pulsing flame for active daily streaks */
+@keyframes flamePulse {
+  0%, 100% {
+    transform: scale(1) rotate(-3deg);
+    opacity: 0.92;
+    filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent-warn) 55%, transparent));
+  }
+  50% {
+    transform: scale(1.18) rotate(3deg);
+    opacity: 1;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-warn) 85%, transparent));
+  }
+}
+
+.flame-pulse {
+  transform-origin: center bottom;
+  animation: flamePulse 1.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Arcade Mode Start Screen & Shutter Launch Animations */
+@keyframes arcadeCardEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.arcade-card-enter {
+  animation: arcadeCardEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes arcadeCardExit {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+.arcade-card-exit {
+  animation: arcadeCardExit 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.arcade-shutter-top,
+.arcade-shutter-bottom {
+  transform: translateY(0);
+  transition: transform 520ms cubic-bezier(0.76, 0, 0.24, 1) 180ms;
+  will-change: transform;
+}
+
+.arcade-shutter-top.is-open {
+  transform: translateY(-102%);
+}
+
+.arcade-shutter-bottom.is-open {
+  transform: translateY(102%);
+}
+
+@keyframes arcadeStartBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-6deg);
+  }
+  32% {
+    opacity: 1;
+    transform: scale(1.08) rotate(-2deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38) rotate(2deg);
+  }
+}
+
+.arcade-start-burst {
+  animation: arcadeStartBurst 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes arcadeFlashRing {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+.arcade-flash-ring {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 9999px;
+  border: 6px solid var(--accent-primary);
+  animation: arcadeFlashRing 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes arcadeFloatBob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.arcade-float-bob {
+  animation: arcadeFloatBob 2.6s ease-in-out infinite;
+}
+
+@keyframes arcadeHomeEnter {
+  0% {
+    opacity: 0.25;
+    transform: translateY(16px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.arcade-home-enter {
+  animation: arcadeHomeEnter 480ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Thin theme-matched scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-recessed);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-primary);
+}
+
+/* ---------- Theme-Matched Arcade Mallet & Variant Cursors ---------- */
+
+.arcade-cursor-enabled,
+.arcade-cursor-enabled * {
+  cursor: none !important;
+}
+
+.arcade-cursor-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 120;
+}
+
+.arcade-cursor-root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 122;
+  opacity: 0;
+  will-change: transform;
+}
+
+/* Hide all variants by default, reveal only the active mode */
+.arcade-variant {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+}
+
+/* Default & interactive buttons use the arcade Whac-A-Mole mallet */
+.arcade-cursor-root[data-mode="default"] .arcade-variant-mallet,
+.arcade-cursor-root[data-mode="interactive"] .arcade-variant-mallet {
+  display: block;
+  /* Align exact left rubber cap strike point directly on (0, 0) pointer hotspot */
+  left: -5px;
+  top: -11px;
+}
+
+.arcade-cursor-root[data-mode="text"] .arcade-variant-text {
+  display: block;
+  left: -10px;
+  top: -13px;
+}
+
+.arcade-cursor-root[data-mode="disabled"] .arcade-variant-disabled {
+  display: block;
+  left: -12px;
+  top: -12px;
+}
+
+.arcade-cursor-root[data-mode="select"] .arcade-variant-select {
+  display: block;
+  left: -12px;
+  top: -3px;
+}
+
+.arcade-mallet-svg {
+  transform-origin: 24px 31px;
+  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.arcade-mallet-head {
+  fill: var(--accent-primary);
+  transition: fill 110ms ease;
+}
+
+/* Primed-to-slam tilt when hovering clickable buttons/links */
+.arcade-cursor-root[data-mode="interactive"] .arcade-mallet-head {
+  fill: var(--accent-secondary);
+}
+
+.arcade-cursor-root[data-mode="interactive"] .arcade-mallet-svg {
+  transform: rotate(15deg) scale(1.06);
+}
+
+/* Fast arcade BONK swing on click! */
+.arcade-cursor-root[data-swing="true"] .arcade-mallet-svg {
+  transform: rotate(-38deg) scale(0.96);
+  transition: transform 55ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+@keyframes arcadeClickSpark {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(0, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--spark-x), var(--spark-y)) scale(0.35) rotate(90deg);
+  }
+}
+
+.arcade-click-spark {
+  position: fixed;
+  pointer-events: none;
+  border: 1.5px solid var(--ink);
+  animation: arcadeClickSpark 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes arcadeBonkRing {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.25);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.9);
+  }
+}
+
+.arcade-bonk-ring {
+  position: fixed;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 3px solid var(--accent-warn);
+  pointer-events: none;
+  animation: arcadeBonkRing 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ---------- Campfire Lounge & Spinning CD Player ---------- */
+
+@keyframes cdSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cd-disc-spin {
+  animation: cdSpin 4.2s linear infinite;
+}
+
+.cd-disc-spin-slow {
+  animation: cdSpin 6.5s linear infinite;
+}
+
+.cd-disc-paused {
+  animation-play-state: paused !important;
+}
+
+@keyframes campfireFlickerOuter {
+  0%, 100% {
+    transform: scaleY(1) scaleX(1) skewX(-1deg);
+  }
+  25% {
+    transform: scaleY(1.1) scaleX(0.95) skewX(2deg);
+  }
+  55% {
+    transform: scaleY(0.92) scaleX(1.04) skewX(-2deg);
+  }
+  80% {
+    transform: scaleY(1.06) scaleX(0.97) skewX(1deg);
+  }
+}
+
+@keyframes campfireFlickerInner {
+  0%, 100% {
+    transform: scaleY(1) scaleX(1);
+    opacity: 0.96;
+  }
+  35% {
+    transform: scaleY(1.14) scaleX(0.92);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(0.9) scaleX(1.06);
+    opacity: 0.88;
+  }
+}
+
+.campfire-flame-outer {
+  transform-origin: bottom center;
+  animation: campfireFlickerOuter 1.35s ease-in-out infinite;
+}
+
+.campfire-flame-mid {
+  transform-origin: bottom center;
+  animation: campfireFlickerOuter 0.95s ease-in-out infinite reverse;
+}
+
+.campfire-flame-inner {
+  transform-origin: bottom center;
+  animation: campfireFlickerInner 0.75s ease-in-out infinite;
+}
+
+@keyframes campfireGlowPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.08);
+  }
+}
+
+.campfire-glow {
+  animation: campfireGlowPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes emberFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(0) translateX(0) scale(1);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-115px) translateX(var(--ember-drift, 14px)) scale(0.35);
+  }
+}
+
+.campfire-ember {
+  position: absolute;
+  border-radius: 9999px;
+  animation: emberFloat var(--ember-dur, 2.8s) ease-out var(--ember-delay, 0s) infinite;
+}
+
+@keyframes starTwinkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.campfire-star {
+  animation: starTwinkle var(--star-dur, 3s) ease-in-out var(--star-delay, 0s) infinite;
+}
+
+
+
