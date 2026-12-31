@@ -1,17 +1,24 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Briefcase,
   Calendar,
   CheckCircle2,
+  Clock,
   Code2,
+  Compass,
   Dice5,
+  FileText,
   FileUp,
   Flame,
+  Folder,
+  ListChecks,
   Lock,
   Palette,
   Play,
   RefreshCw,
   Rocket,
+  Trash2,
 } from 'lucide-react';
 import { buildSem6Timetable, SEM6_META, type LabBatch } from '../data/sem6Data';
 import { buildOneBitePreview, estimateReadTimeLabel } from '../lib/readerBlocks';
@@ -26,10 +33,75 @@ import {
   type NavTab,
   type NoteItem,
   type ReaderItem,
+  type RecentVisitItem,
+  type RecentVisitKind,
   type ThemeId,
   type TimetableEntry,
   type UserProfile,
 } from '../types';
+
+function formatRelativeVisitTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function recentKindMeta(kind: RecentVisitKind): {
+  label: string;
+  color: string;
+  icon: React.ReactNode;
+} {
+  switch (kind) {
+    case 'folder':
+      return {
+        label: 'Folder',
+        color: 'var(--accent-warn)',
+        icon: <Folder className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-warn)' }} />,
+      };
+    case 'file':
+      return {
+        label: 'File',
+        color: 'var(--accent-primary)',
+        icon: <FileText className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />,
+      };
+    case 'lab':
+      return {
+        label: 'Lab',
+        color: 'var(--accent-primary)',
+        icon: <Code2 className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />,
+      };
+    case 'note':
+      return {
+        label: 'Note',
+        color: 'var(--accent-success)',
+        icon: <BookOpen className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-success)' }} />,
+      };
+    case 'mcq':
+      return {
+        label: 'MCQ',
+        color: 'var(--accent-secondary)',
+        icon: <ListChecks className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-secondary)' }} />,
+      };
+    case 'interview':
+      return {
+        label: 'Prep',
+        color: 'var(--accent-secondary)',
+        icon: <Briefcase className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-secondary)' }} />,
+      };
+    case 'tab':
+    default:
+      return {
+        label: 'Section',
+        color: 'var(--text-muted)',
+        icon: <Compass className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />,
+      };
+  }
+}
 
 interface HomeViewProps {
   profile: UserProfile;
@@ -38,7 +110,10 @@ interface HomeViewProps {
   notes: NoteItem[];
   interviews: InterviewItem[];
   files: FileRecord[];
+  recentVisits: RecentVisitItem[];
   onNavigate: (tab: NavTab) => void;
+  onOpenRecentVisit: (visit: RecentVisitItem) => void;
+  onClearRecentVisits: () => void;
   onOpenReader: (item: ReaderItem, autoListen?: boolean) => void;
   onSwitchTheme: (themeId: ThemeId) => void;
   onLoadStarterPack: (batch: LabBatch) => Promise<void>;
@@ -52,7 +127,10 @@ export function HomeView({
   notes,
   interviews,
   files,
+  recentVisits,
   onNavigate,
+  onOpenRecentVisit,
+  onClearRecentVisits,
   onOpenReader,
   onSwitchTheme,
   onLoadStarterPack,
@@ -177,6 +255,65 @@ export function HomeView({
           </span>
           <span className="font-mono tabular-nums">+{profile.dailyXpEarned} XP earned today</span>
         </div>
+      </section>
+
+      {/* Recently Visited Quick-Jump Strip */}
+      <section className="comic-panel p-5 sm:p-6 space-y-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Clock className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+            <h3 className="font-display text-2xl font-bold">Recently Visited</h3>
+          </div>
+          {recentVisits.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearRecentVisits}
+              className="inline-flex items-center gap-1 text-xs font-semibold hover:opacity-75 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+              title="Clear recent history"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Clear
+            </button>
+          )}
+        </div>
+
+        {recentVisits.length === 0 ? (
+          <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+            Nothing visited yet. Open any folder, file, note, lab program, MCQ deck, or section and it will stay pinned here for instant access.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {recentVisits.slice(0, 8).map((visit) => {
+              const meta = recentKindMeta(visit.kind);
+              return (
+                <button
+                  key={`${visit.kind}:${visit.itemId}`}
+                  type="button"
+                  onClick={() => onOpenRecentVisit(visit)}
+                  className="comic-panel-sm comic-card-interactive p-3.5 text-left space-y-1.5 cursor-pointer"
+                  style={{ backgroundColor: 'var(--bg-recessed)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider" style={{ color: meta.color }}>
+                      {meta.icon}
+                      {meta.label}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {formatRelativeVisitTime(visit.visitedAt)}
+                    </span>
+                  </div>
+                  <p className="font-display font-bold text-base leading-snug truncate" title={visit.title}>
+                    {visit.title}
+                  </p>
+                  <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }} title={visit.subtitle}>
+                    {visit.subtitle}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Optional One-Click Sem VI Section B Pack when Inventory is Empty */}

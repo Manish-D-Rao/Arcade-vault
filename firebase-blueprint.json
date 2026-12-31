@@ -384,6 +384,10 @@
           "type": "string",
           "maxLength": 140
         },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -405,6 +409,41 @@
         "tags",
         "externalUrl",
         "storageKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileFolder": {
+      "title": "FileFolder",
+      "description": "Hierarchical folder node inside Files & Papers supporting nested subfolders via parentId.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "parentId",
         "createdAt",
         "updatedAt"
       ]
@@ -581,6 +620,10 @@
     "/users/{userId}/files/{fileId}": {
       "schema": { "$ref": "#/entities/FileRecord" },
       "description": "Metadata index for uploaded papers, PDFs, images, and linked files."
+    },
+    "/users/{userId}/fileFolders/{folderId}": {
+      "schema": { "$ref": "#/entities/FileFolder" },
+      "description": "Hierarchical folders and nested subfolders inside Files & Papers."
     },
     "/users/{userId}/funItems/{itemId}": {
       "schema": { "$ref": "#/entities/FunItem" },

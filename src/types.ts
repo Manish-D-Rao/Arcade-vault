@@ -33,6 +33,7 @@ export const MAX_LEN = {
   interviewTitle: 160,
   fileTitle: 160,
   fileName: 200,
+  folderName: 80,
   mimeType: 120,
   experimentNo: 24,
   code: 40000,
@@ -230,6 +231,13 @@ export interface InterviewItem {
   tags: string[];
 }
 
+export interface FileFolder {
+  id: string;
+  ownerId: string;
+  name: string;
+  parentId: string;
+}
+
 export interface FileRecord {
   id: string;
   ownerId: string;
@@ -243,6 +251,7 @@ export interface FileRecord {
   tags: string[];
   externalUrl: string;
   storageKey: string;
+  folderId?: string;
 }
 
 export interface FunItem {
@@ -333,6 +342,17 @@ export interface XpToast {
   message: string;
   xp?: number;
   accent?: 'primary' | 'success' | 'secondary' | 'warn';
+}
+
+export type RecentVisitKind = 'file' | 'folder' | 'note' | 'lab' | 'interview' | 'mcq' | 'tab';
+
+export interface RecentVisitItem {
+  kind: RecentVisitKind;
+  itemId: string;
+  title: string;
+  subtitle: string;
+  tab: NavTab;
+  visitedAt: number;
 }
 
 export interface ReaderItem {

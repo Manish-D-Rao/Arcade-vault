@@ -21,6 +21,7 @@ import {
   MAX_LEN,
   type ClassKind,
   type DayOfWeek,
+  type FileFolder,
   type FileKind,
   type FileRecord,
   type FunItem,
@@ -162,6 +163,7 @@ export interface InventorySnapshot {
   notes: NoteItem[];
   interviews: InterviewItem[];
   files: FileRecord[];
+  fileFolders: FileFolder[];
   funItems: FunItem[];
   mcqDecks: McqDeckMeta[];
 }
@@ -179,15 +181,20 @@ export async function loadAllInventory(uid: string): Promise<InventorySnapshot> 
       .map(({ id, data }) => ({ id, ...data }) as T);
 
   try {
-    const [ttSnap, labSnap, noteSnap, intSnap, fileSnap, funSnap, mcqSnap] = await Promise.all([
+    const [ttSnap, labSnap, noteSnap, intSnap, fileSnap, folderSnap, funSnap, mcqSnap] = await Promise.all([
       getDocs(query(collection(db, base, 'timetable'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'labs'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'notes'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'interviews'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
+      getDocs(query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'funItems'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'mcqDecks'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
     ]);
+
+    const fileFolders = folderSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<FileFolder, 'id'>) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
 
     return {
       timetable: ttSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TimetableEntry, 'id'>) })),
@@ -195,6 +202,7 @@ export async function loadAllInventory(uid: string): Promise<InventorySnapshot> 
       notes: sortNewest<NoteItem>(noteSnap.docs),
       interviews: sortNewest<InterviewItem>(intSnap.docs),
       files: sortNewest<FileRecord>(fileSnap.docs),
+      fileFolders,
       funItems: sortNewest<FunItem>(funSnap.docs),
       mcqDecks: sortNewest<McqDeckMeta>(mcqSnap.docs),
     };
@@ -474,11 +482,13 @@ export async function saveFileRecord(
     tags: string[];
     externalUrl: string;
     storageKey: string;
+    folderId?: string;
   }
 ): Promise<FileRecord> {
   const id = input.id && isValidId(input.id) ? input.id : makeDocId('file');
   const path = `users/${uid}/files/${id}`;
   const cleanUrl = isSafeHttpUrl(input.externalUrl) ? sanitizeStr(input.externalUrl, MAX_LEN.url) : '';
+  const cleanFolderId = input.folderId && isValidId(input.folderId) ? input.folderId : '';
   const clean = {
     ownerId: uid,
     title: sanitizeStr(input.title, MAX_LEN.fileTitle) || 'Untitled Resource',
@@ -491,6 +501,7 @@ export async function saveFileRecord(
     tags: clampTags(input.tags),
     externalUrl: cleanUrl,
     storageKey: sanitizeStr(input.storageKey, MAX_LEN.storageKey),
+    folderId: cleanFolderId,
   };
   try {
     const ref = doc(db, 'users', uid, 'files', id);
@@ -506,6 +517,7 @@ export async function saveFileRecord(
         tags: clean.tags,
         externalUrl: clean.externalUrl,
         storageKey: clean.storageKey,
+        folderId: clean.folderId,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -517,10 +529,96 @@ export async function saveFileRecord(
   }
 }
 
+export async function moveFileToFolder(uid: string, fileId: string, folderId: string): Promise<void> {
+  const path = `users/${uid}/files/${fileId}`;
+  const cleanFolderId = folderId && isValidId(folderId) ? folderId : '';
+  try {
+    await updateDoc(doc(db, 'users', uid, 'files', fileId), {
+      folderId: cleanFolderId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteFileRecord(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/files/${id}`;
   try {
     await deleteDoc(doc(db, 'users', uid, 'files', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ---------- File Folders Tree CRUD ---------- */
+
+export async function saveFileFolder(
+  uid: string,
+  input: {
+    id?: string;
+    name: string;
+    parentId?: string;
+  }
+): Promise<FileFolder> {
+  const id = input.id && isValidId(input.id) ? input.id : makeDocId('fld');
+  const path = `users/${uid}/fileFolders/${id}`;
+  const rawParent = input.parentId && isValidId(input.parentId) && input.parentId !== id ? input.parentId : '';
+  const clean = {
+    ownerId: uid,
+    name: sanitizeStr(input.name, MAX_LEN.folderName) || 'New Folder',
+    parentId: rawParent,
+  };
+  try {
+    const ref = doc(db, 'users', uid, 'fileFolders', id);
+    if (input.id) {
+      await updateDoc(ref, {
+        name: clean.name,
+        parentId: clean.parentId,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, { ...clean, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    }
+    return { id, ...clean };
+  } catch (error) {
+    handleFirestoreError(error, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteFileFolder(
+  uid: string,
+  folderId: string,
+  fallbackParentId: string,
+  childFolderIds: string[],
+  childFileIds: string[]
+): Promise<void> {
+  const path = `users/${uid}/fileFolders/${folderId}`;
+  const nextParent = fallbackParentId && isValidId(fallbackParentId) && fallbackParentId !== folderId ? fallbackParentId : '';
+  try {
+    const batchWrite = writeBatch(db);
+    const ts = serverTimestamp();
+
+    for (const childId of childFolderIds) {
+      if (childId !== folderId && isValidId(childId)) {
+        batchWrite.update(doc(db, 'users', uid, 'fileFolders', childId), {
+          parentId: nextParent,
+          updatedAt: ts,
+        });
+      }
+    }
+
+    for (const fileId of childFileIds) {
+      if (isValidId(fileId)) {
+        batchWrite.update(doc(db, 'users', uid, 'files', fileId), {
+          folderId: nextParent,
+          updatedAt: ts,
+        });
+      }
+    }
+
+    batchWrite.delete(doc(db, 'users', uid, 'fileFolders', folderId));
+    await batchWrite.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

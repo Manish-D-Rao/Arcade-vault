@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   BookOpen,
@@ -37,6 +37,7 @@ import { sfx } from './lib/audioFx';
 import { formatCodeSnippet } from './lib/codeFormatter';
 import type { LabBatch } from './data/sem6Data';
 import {
+  deleteFileFolder,
   deleteFileRecord,
   deleteFunItem,
   deleteInterviewItem,
@@ -48,6 +49,8 @@ import {
   importSem6Timetable,
   loadAllInventory,
   loadMcqDeckQuestions,
+  moveFileToFolder,
+  saveFileFolder,
   saveFileRecord,
   saveFunItem,
   saveInterviewItem,
@@ -76,6 +79,7 @@ import {
   THEMES,
   type ClassKind,
   type DayOfWeek,
+  type FileFolder,
   type FileKind,
   type FileRecord,
   type FunItem,
@@ -92,6 +96,8 @@ import {
   type NavTab,
   type NoteItem,
   type ReaderItem,
+  type RecentVisitItem,
+  type RecentVisitKind,
   type ThemeId,
   type TimetableEntry,
   type UserProfile,
@@ -134,6 +140,7 @@ export default function App() {
   const [mcqDecks, setMcqDecks] = useState<McqDeckMeta[]>([]);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [files, setFiles] = useState<FileRecord[]>([]);
+  const [fileFolders, setFileFolders] = useState<FileFolder[]>([]);
   const [funItems, setFunItems] = useState<FunItem[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [loadingStarter, setLoadingStarter] = useState(false);
@@ -144,10 +151,12 @@ export default function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusLabId, setFocusLabId] = useState<string | null>(null);
+  const [focusFolderTarget, setFocusFolderTarget] = useState<{ folderId: string; nonce: number } | null>(null);
   const [mcqJumpTarget, setMcqJumpTarget] = useState<{ deckId: string; questionIdx?: number; nonce: number } | null>(null);
   const [quizOpen, setQuizOpen] = useState(false);
   const [readerState, setReaderState] = useState<{ item: ReaderItem; autoListen: boolean } | null>(null);
   const [previewFile, setPreviewFile] = useState<FileRecord | null>(null);
+  const [recentVisits, setRecentVisits] = useState<RecentVisitItem[]>([]);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => sfx.isMuted());
   const [toasts, setToasts] = useState<XpToast[]>([]);
 
@@ -165,6 +174,88 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('view');
   });
+
+  const recentStorageKey = useMemo(() => {
+    if (readOnlyViewUid) return `arcadevault_recent_view_${readOnlyViewUid}`;
+    if (user?.uid) return `arcadevault_recent_${user.uid}`;
+    return null;
+  }, [readOnlyViewUid, user?.uid]);
+
+  useEffect(() => {
+    if (!recentStorageKey) {
+      setRecentVisits([]);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(recentStorageKey);
+      if (!raw) {
+        setRecentVisits([]);
+        return;
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        setRecentVisits(
+          parsed
+            .filter(
+              (item): item is RecentVisitItem =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof (item as RecentVisitItem).kind === 'string' &&
+                typeof (item as RecentVisitItem).itemId === 'string' &&
+                typeof (item as RecentVisitItem).title === 'string'
+            )
+            .slice(0, 8)
+        );
+      }
+    } catch {
+      setRecentVisits([]);
+    }
+  }, [recentStorageKey]);
+
+  const recordRecentVisit = useCallback(
+    (entry: Omit<RecentVisitItem, 'visitedAt'>) => {
+      if (!recentStorageKey || !entry.title.trim()) return;
+      const stamped: RecentVisitItem = { ...entry, visitedAt: Date.now() };
+      setRecentVisits((prev) => {
+        const key = `${stamped.kind}:${stamped.itemId}`;
+        const next = [stamped, ...prev.filter((p) => `${p.kind}:${p.itemId}` !== key)].slice(0, 8);
+        try {
+          window.localStorage.setItem(recentStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [recentStorageKey]
+  );
+
+  const removeRecentVisit = useCallback(
+    (kind: RecentVisitKind, itemId: string) => {
+      if (!recentStorageKey) return;
+      setRecentVisits((prev) => {
+        const next = prev.filter((p) => !(p.kind === kind && p.itemId === itemId));
+        try {
+          window.localStorage.setItem(recentStorageKey, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [recentStorageKey]
+  );
+
+  const handleClearRecentVisits = useCallback(() => {
+    setRecentVisits([]);
+    if (recentStorageKey) {
+      try {
+        window.localStorage.removeItem(recentStorageKey);
+      } catch {
+        // ignore
+      }
+    }
+  }, [recentStorageKey]);
 
   useEffect(() => {
     if (!readOnlyViewUid) return;
@@ -199,6 +290,7 @@ export default function App() {
         setMcqDecks(inv.mcqDecks);
         setInterviews(inv.interviews);
         setFiles(inv.files);
+        setFileFolders(inv.fileFolders);
         setFunItems(inv.funItems);
         setIntroPhase('done');
       })
@@ -235,6 +327,7 @@ export default function App() {
       setMcqDecks(inv.mcqDecks);
       setInterviews(inv.interviews);
       setFiles(inv.files);
+      setFileFolders(inv.fileFolders);
       setFunItems(inv.funItems);
     } finally {
       setLoadingData(false);
@@ -251,6 +344,7 @@ export default function App() {
       setMcqDecks([]);
       setInterviews([]);
       setFiles([]);
+      setFileFolders([]);
       setFunItems([]);
       setIntroPhase('idle');
       return;
@@ -354,6 +448,34 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [user, introPhase]);
 
+  const openReaderWithHistory = useCallback(
+    (item: ReaderItem, autoListen = false) => {
+      setReaderState({ item, autoListen });
+      recordRecentVisit({
+        kind: item.source === 'note' ? 'note' : 'interview',
+        itemId: item.id,
+        title: item.title,
+        subtitle: item.kicker,
+        tab: item.source === 'note' ? 'notes' : 'interviews',
+      });
+    },
+    [recordRecentVisit]
+  );
+
+  const openFilePreviewWithHistory = useCallback(
+    (file: FileRecord) => {
+      setPreviewFile(file);
+      recordRecentVisit({
+        kind: 'file',
+        itemId: file.id,
+        title: file.title,
+        subtitle: file.subject || file.kind,
+        tab: 'files',
+      });
+    },
+    [recordRecentVisit]
+  );
+
   const handleSearchSelect = useCallback((sel: GlobalSearchSelection) => {
     stopAnyActiveDictation();
     setMobileMenuOpen(false);
@@ -362,11 +484,18 @@ export default function App() {
       case 'lab':
         setActiveTab('labs');
         setFocusLabId(sel.item.id);
+        recordRecentVisit({
+          kind: 'lab',
+          itemId: sel.item.id,
+          title: sel.item.title,
+          subtitle: `${sel.item.language}${sel.item.subject ? ` · ${sel.item.subject}` : ''}`,
+          tab: 'labs',
+        });
         break;
       case 'note':
         setActiveTab('notes');
-        setReaderState({
-          item: {
+        openReaderWithHistory(
+          {
             id: sel.item.id,
             source: 'note',
             title: sel.item.title,
@@ -376,21 +505,35 @@ export default function App() {
               : sel.item.content,
             tags: sel.item.tags,
           },
-          autoListen: false,
-        });
+          false
+        );
         break;
       case 'mcqDeck':
         setActiveTab('mcqs');
         setMcqJumpTarget({ deckId: sel.deck.id, questionIdx: 0, nonce: Date.now() });
+        recordRecentVisit({
+          kind: 'mcq',
+          itemId: sel.deck.id,
+          title: sel.deck.title,
+          subtitle: sel.deck.subject || `${sel.deck.totalCount} questions`,
+          tab: 'mcqs',
+        });
         break;
       case 'mcqQuestion':
         setActiveTab('mcqs');
         setMcqJumpTarget({ deckId: sel.deck.id, questionIdx: sel.questionIdx, nonce: Date.now() });
+        recordRecentVisit({
+          kind: 'mcq',
+          itemId: sel.deck.id,
+          title: sel.deck.title,
+          subtitle: sel.deck.subject || `${sel.deck.totalCount} questions`,
+          tab: 'mcqs',
+        });
         break;
       case 'interview':
         setActiveTab('interviews');
-        setReaderState({
-          item: {
+        openReaderWithHistory(
+          {
             id: sel.item.id,
             source: 'interview',
             title: sel.item.title,
@@ -399,23 +542,140 @@ export default function App() {
             tags: sel.item.tags,
             link: sel.item.link || undefined,
           },
-          autoListen: false,
-        });
+          false
+        );
         break;
       case 'file':
         setActiveTab('files');
-        setPreviewFile(sel.item);
+        openFilePreviewWithHistory(sel.item);
         break;
       case 'timetable':
         setActiveTab('timetable');
+        recordRecentVisit({
+          kind: 'tab',
+          itemId: 'timetable',
+          title: 'Timetable',
+          subtitle: 'Weekly schedule',
+          tab: 'timetable',
+        });
         break;
     }
-  }, []);
+  }, [openFilePreviewWithHistory, openReaderWithHistory, recordRecentVisit]);
 
   const handleNavigate = (tab: NavTab) => {
     stopAnyActiveDictation();
     setActiveTab(tab);
     setMobileMenuOpen(false);
+    if (tab !== 'home') {
+      const navLabel = NAV_ITEMS.find((n) => n.id === tab)?.label ?? tab;
+      recordRecentVisit({
+        kind: 'tab',
+        itemId: tab,
+        title: navLabel,
+        subtitle: 'Section',
+        tab,
+      });
+    }
+  };
+
+  const handleOpenRecentVisit = (visit: RecentVisitItem) => {
+    stopAnyActiveDictation();
+    setMobileMenuOpen(false);
+    if (visit.kind === 'folder') {
+      setActiveTab('files');
+      setFocusFolderTarget({ folderId: visit.itemId, nonce: Date.now() });
+      recordRecentVisit({
+        kind: visit.kind,
+        itemId: visit.itemId,
+        title: visit.title,
+        subtitle: visit.subtitle,
+        tab: visit.tab,
+      });
+      return;
+    }
+    if (visit.kind === 'file') {
+      const match = files.find((f) => f.id === visit.itemId);
+      setActiveTab('files');
+      if (match) {
+        if (match.storageKey) {
+          openFilePreviewWithHistory(match);
+        } else if (match.externalUrl) {
+          window.open(match.externalUrl, '_blank', 'noopener,noreferrer');
+          recordRecentVisit({
+            kind: 'file',
+            itemId: match.id,
+            title: match.title,
+            subtitle: match.subject || 'External Link',
+            tab: 'files',
+          });
+        }
+      }
+      return;
+    }
+    if (visit.kind === 'lab') {
+      setActiveTab('labs');
+      setFocusLabId(visit.itemId);
+      recordRecentVisit({
+        kind: visit.kind,
+        itemId: visit.itemId,
+        title: visit.title,
+        subtitle: visit.subtitle,
+        tab: visit.tab,
+      });
+      return;
+    }
+    if (visit.kind === 'note') {
+      const match = notes.find((n) => n.id === visit.itemId);
+      setActiveTab('notes');
+      if (match) {
+        openReaderWithHistory(
+          {
+            id: match.id,
+            source: 'note',
+            title: match.title,
+            kicker: match.subject || (match.isFlashcard ? 'Flashcard' : 'Note'),
+            text: match.isFlashcard && match.question
+              ? `${match.question}\n\n${match.answer || match.content}`
+              : match.content,
+            tags: match.tags,
+          },
+          false
+        );
+      }
+      return;
+    }
+    if (visit.kind === 'interview') {
+      const match = interviews.find((i) => i.id === visit.itemId);
+      setActiveTab('interviews');
+      if (match) {
+        openReaderWithHistory(
+          {
+            id: match.id,
+            source: 'interview',
+            title: match.title,
+            kicker: `${match.category} · ${match.difficulty}`,
+            text: match.approach || 'No approach notes added yet.',
+            tags: match.tags,
+            link: match.link || undefined,
+          },
+          false
+        );
+      }
+      return;
+    }
+    if (visit.kind === 'mcq') {
+      setActiveTab('mcqs');
+      setMcqJumpTarget({ deckId: visit.itemId, questionIdx: 0, nonce: Date.now() });
+      recordRecentVisit({
+        kind: visit.kind,
+        itemId: visit.itemId,
+        title: visit.title,
+        subtitle: visit.subtitle,
+        tab: visit.tab,
+      });
+      return;
+    }
+    handleNavigate(visit.tab);
   };
 
   const handleSignIn = async () => {
@@ -500,6 +760,13 @@ export default function App() {
     setLabs((prev) =>
       input.id ? prev.map((l) => (l.id === saved.id ? saved : l)) : [saved, ...prev]
     );
+    recordRecentVisit({
+      kind: 'lab',
+      itemId: saved.id,
+      title: saved.title,
+      subtitle: `${saved.language}${saved.subject ? ` · ${saved.subject}` : ''}`,
+      tab: 'labs',
+    });
     await awardXp(saved.status === 'Viva Ready' ? 20 : 12, input.id ? 'Lab saved' : 'Lab added', 'q_lab_save');
     return saved;
   };
@@ -508,6 +775,7 @@ export default function App() {
     if (!user) return;
     await deleteLabProgram(user.uid, id);
     setLabs((prev) => prev.filter((l) => l.id !== id));
+    removeRecentVisit('lab', id);
     pushToast('Removed lab program');
   };
 
@@ -528,6 +796,13 @@ export default function App() {
     setNotes((prev) =>
       input.id ? prev.map((n) => (n.id === saved.id ? saved : n)) : [saved, ...prev]
     );
+    recordRecentVisit({
+      kind: 'note',
+      itemId: saved.id,
+      title: saved.title,
+      subtitle: saved.subject || (saved.isFlashcard ? 'Flashcard' : 'Note'),
+      tab: 'notes',
+    });
     await awardXp(input.id ? 6 : 12, input.id ? 'Note updated' : 'Note saved');
     return saved;
   };
@@ -536,6 +811,7 @@ export default function App() {
     if (!user) return;
     await deleteNoteItem(user.uid, id);
     setNotes((prev) => prev.filter((n) => n.id !== id));
+    removeRecentVisit('note', id);
     pushToast('Removed note');
   };
 
@@ -554,8 +830,19 @@ export default function App() {
   };
 
   const handleLoadMcqQuestions = async (deckId: string): Promise<McqQuestion[]> => {
-    if (!user) return [];
-    return loadMcqDeckQuestions(user.uid, deckId);
+    const targetUid = readOnlyViewUid ?? user?.uid;
+    if (!targetUid) return [];
+    const deck = mcqDecks.find((d) => d.id === deckId);
+    if (deck) {
+      recordRecentVisit({
+        kind: 'mcq',
+        itemId: deck.id,
+        title: deck.title,
+        subtitle: deck.subject || `${deck.totalCount} questions`,
+        tab: 'mcqs',
+      });
+    }
+    return loadMcqDeckQuestions(targetUid, deckId);
   };
 
   const handleSaveMcqDeck = async (input: {
@@ -572,6 +859,13 @@ export default function App() {
     setMcqDecks((prev) =>
       input.id ? prev.map((d) => (d.id === saved.id ? saved : d)) : [saved, ...prev]
     );
+    recordRecentVisit({
+      kind: 'mcq',
+      itemId: saved.id,
+      title: saved.title,
+      subtitle: saved.subject || `${saved.totalCount} questions`,
+      tab: 'mcqs',
+    });
     if (!input.id) {
       await awardXp(20, `Saved MCQ deck: ${saved.title.slice(0, 24)}`);
     } else {
@@ -598,6 +892,7 @@ export default function App() {
     if (!user) return;
     await deleteMcqDeck(user.uid, deckId);
     setMcqDecks((prev) => prev.filter((d) => d.id !== deckId));
+    removeRecentVisit('mcq', deckId);
     pushToast('Deleted MCQ deck');
   };
 
@@ -616,6 +911,13 @@ export default function App() {
     setInterviews((prev) =>
       input.id ? prev.map((i) => (i.id === saved.id ? saved : i)) : [saved, ...prev]
     );
+    recordRecentVisit({
+      kind: 'interview',
+      itemId: saved.id,
+      title: saved.title,
+      subtitle: `${saved.category} · ${saved.difficulty}`,
+      tab: 'interviews',
+    });
     await awardXp(15, input.id ? 'Topic updated' : 'Topic added', 'q_interview');
     return saved;
   };
@@ -624,6 +926,7 @@ export default function App() {
     if (!user) return;
     await deleteInterviewItem(user.uid, id);
     setInterviews((prev) => prev.filter((i) => i.id !== id));
+    removeRecentVisit('interview', id);
     pushToast('Removed interview topic');
   };
 
@@ -639,6 +942,7 @@ export default function App() {
     tags: string[];
     externalUrl: string;
     storageKey: string;
+    folderId?: string;
   }): Promise<FileRecord> => {
     if (!user) throw new Error('Not signed in');
     const saved = await saveFileRecord(user.uid, input);
@@ -653,7 +957,12 @@ export default function App() {
     return saved;
   };
 
-  const handleUploadFiles = async (fileList: File[], defaultSubject: string, defaultTags: string[]) => {
+  const handleUploadFiles = async (
+    fileList: File[],
+    defaultSubject: string,
+    defaultTags: string[],
+    targetFolderId = ''
+  ) => {
     if (!user) return;
     let importedCode = 0;
     let importedNotes = 0;
@@ -705,6 +1014,7 @@ export default function App() {
           tags: defaultTags,
           externalUrl: '',
           storageKey,
+          folderId: targetFolderId,
         });
         setFiles((prev) => [saved, ...prev]);
         storedBinary++;
@@ -735,6 +1045,7 @@ export default function App() {
       tags: record.tags,
       externalUrl: record.externalUrl,
       storageKey: nextKey,
+      folderId: record.folderId ?? '',
     });
     setFiles((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
     setPreviewFile(saved);
@@ -748,7 +1059,47 @@ export default function App() {
     }
     await deleteFileRecord(user.uid, record.id);
     setFiles((prev) => prev.filter((f) => f.id !== record.id));
+    removeRecentVisit('file', record.id);
     pushToast('Deleted file');
+  };
+
+  const handleSaveFolder = async (input: { id?: string; name: string; parentId?: string }): Promise<FileFolder> => {
+    if (!user) throw new Error('Not signed in');
+    const saved = await saveFileFolder(user.uid, input);
+    setFileFolders((prev) => {
+      const next = input.id ? prev.map((fld) => (fld.id === saved.id ? saved : fld)) : [...prev, saved];
+      return next.sort((a, b) => a.name.localeCompare(b.name));
+    });
+    pushToast(input.id ? `Renamed folder to "${saved.name}"` : `Created folder "${saved.name}"`);
+    return saved;
+  };
+
+  const handleDeleteFolder = async (folder: FileFolder) => {
+    if (!user) return;
+    const childFolderIds = fileFolders.filter((f) => f.parentId === folder.id).map((f) => f.id);
+    const childFileIds = files.filter((f) => (f.folderId || '') === folder.id).map((f) => f.id);
+    const fallbackParentId = folder.parentId || '';
+    await deleteFileFolder(user.uid, folder.id, fallbackParentId, childFolderIds, childFileIds);
+    setFileFolders((prev) =>
+      prev
+        .filter((f) => f.id !== folder.id)
+        .map((f) => (f.parentId === folder.id ? { ...f, parentId: fallbackParentId } : f))
+    );
+    setFiles((prev) =>
+      prev.map((f) => ((f.folderId || '') === folder.id ? { ...f, folderId: fallbackParentId } : f))
+    );
+    removeRecentVisit('folder', folder.id);
+    pushToast(`Deleted folder "${folder.name}"`);
+  };
+
+  const handleMoveFile = async (file: FileRecord, targetFolderId: string) => {
+    if (!user) return;
+    await moveFileToFolder(user.uid, file.id, targetFolderId);
+    setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, folderId: targetFolderId } : f)));
+    const destName = targetFolderId
+      ? fileFolders.find((fld) => fld.id === targetFolderId)?.name ?? 'folder'
+      : 'Vault Root';
+    pushToast(`Moved "${file.title}" to ${destName}`);
   };
 
   const handleSaveFunItem = async (input: {
@@ -1247,8 +1598,11 @@ export default function App() {
               notes={notes}
               interviews={interviews}
               files={files}
+              recentVisits={recentVisits}
               onNavigate={handleNavigate}
-              onOpenReader={(item, autoListen = false) => setReaderState({ item, autoListen })}
+              onOpenRecentVisit={handleOpenRecentVisit}
+              onClearRecentVisits={handleClearRecentVisits}
+              onOpenReader={openReaderWithHistory}
               onSwitchTheme={(t) => void handleSwitchTheme(t)}
               onLoadStarterPack={handleLoadStarterPack}
               loadingStarter={loadingStarter}
@@ -1273,7 +1627,7 @@ export default function App() {
               notes={notes}
               onSave={handleSaveNote}
               onDelete={handleDeleteNote}
-              onOpenReader={(item, autoListen = false) => setReaderState({ item, autoListen })}
+              onOpenReader={openReaderWithHistory}
               onOpenQuiz={() => setQuizOpen(true)}
               onToast={(msg) => pushToast(msg)}
             />
@@ -1292,15 +1646,39 @@ export default function App() {
               items={interviews}
               onSave={handleSaveInterview}
               onDelete={handleDeleteInterview}
-              onOpenReader={(item, autoListen = false) => setReaderState({ item, autoListen })}
+              onOpenReader={openReaderWithHistory}
             />
           ) : activeTab === 'files' ? (
             <FilesView
               files={files}
+              folders={fileFolders}
+              readOnly={Boolean(readOnlyViewUid)}
               onUploadFiles={handleUploadFiles}
               onSaveMeta={handleSaveFileMeta}
-              onPreview={setPreviewFile}
+              onPreview={openFilePreviewWithHistory}
               onDelete={handleDeleteFile}
+              onSaveFolder={handleSaveFolder}
+              onDeleteFolder={handleDeleteFolder}
+              onMoveFile={handleMoveFile}
+              focusFolder={focusFolderTarget}
+              onFolderOpen={(folder, pathLabel) =>
+                recordRecentVisit({
+                  kind: 'folder',
+                  itemId: folder.id,
+                  title: folder.name,
+                  subtitle: pathLabel,
+                  tab: 'files',
+                })
+              }
+              onExternalLinkVisit={(file) =>
+                recordRecentVisit({
+                  kind: 'file',
+                  itemId: file.id,
+                  title: file.title,
+                  subtitle: file.subject || 'External Link',
+                  tab: 'files',
+                })
+              }
             />
           ) : (
             <FunCornerView

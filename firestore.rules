@@ -147,6 +147,16 @@ service cloud.firestore {
         && isValidTagList(data.tags)
         && isValidUrlOrEmpty(data.externalUrl)
         && data.storageKey is string && data.storageKey.size() <= 140
+        && (!('folderId' in data) || (data.folderId is string && (data.folderId == '' || isValidId(data.folderId))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFileFolder(data, userId, folderId) {
+      return data.ownerId == userId
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+        && data.parentId is string && data.parentId != folderId && (data.parentId == '' || isValidId(data.parentId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -362,7 +372,7 @@ service cloud.firestore {
           ])
           && incoming().keys().hasOnly([
             'ownerId', 'title', 'fileName', 'mimeType', 'kind', 'sizeBytes',
-            'subject', 'notes', 'tags', 'externalUrl', 'storageKey',
+            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId',
             'createdAt', 'updatedAt'
           ])
           && isValidFileRecord(incoming(), userId)
@@ -377,10 +387,37 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'fileName', 'mimeType', 'kind', 'sizeBytes',
-            'subject', 'notes', 'tags', 'externalUrl', 'storageKey',
+            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId',
             'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(fileId);
+      }
+
+      match /fileFolders/{folderId} {
+        allow get, list: if true;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(userId) && isValidId(folderId)
+          && incoming().keys().hasAll([
+            'ownerId', 'name', 'parentId', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'name', 'parentId', 'createdAt', 'updatedAt'
+          ])
+          && isValidFileFolder(incoming(), userId, folderId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(userId) && isValidId(folderId)
+          && isValidFileFolder(incoming(), userId, folderId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'parentId', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(folderId);
       }
 
       match /funItems/{itemId} {
