@@ -2364,10 +2364,22 @@ export default function App() {
               <button
                 type="button"
                 onClick={async () => {
-                  const vaultId = getVaultDriveFileId() ?? (await ensureVaultDriveFileId(user.uid));
-                  const shareUrl = `${window.location.origin}${window.location.pathname}?view=${encodeURIComponent(user.uid)}${vaultId ? `&drive=${encodeURIComponent(vaultId)}` : ''}`;
-                  void navigator.clipboard.writeText(shareUrl);
-                  pushToast('Read-only share link copied! (Make sure your Drive ArcadeVault folder is shared as Viewer)', undefined, 'success');
+                  try {
+                    const vaultId = getVaultDriveFileId() ?? (await ensureVaultDriveFileId(user.uid));
+                    if (!vaultId) {
+                      pushToast('Connect Google Drive first to generate a shareable vault link.', undefined, 'warn');
+                      return;
+                    }
+                    const shareUrl = `${window.location.origin}${window.location.pathname}?view=${encodeURIComponent(user.uid)}&drive=${encodeURIComponent(vaultId)}`;
+                    await navigator.clipboard.writeText(shareUrl);
+                    pushToast('Read-only share link copied! (Make sure your Drive ArcadeVault folder is shared as Viewer)', undefined, 'success');
+                  } catch (err) {
+                    pushToast(
+                      err instanceof Error ? err.message : 'Could not create share link right now.',
+                      undefined,
+                      'warn'
+                    );
+                  }
                 }}
                 className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm shrink-0"
                 title="Copy shareable read-only link"
