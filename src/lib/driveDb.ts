@@ -1,3 +1,4 @@
+import firebaseConfig from '../../firebase-applet-config.json';
 import { getApiUrl } from './apiConfig';
 import { doc, getDoc } from 'firebase/firestore';
 import { loadAllInventory as loadLegacyFirestoreInventory, loadMcqDeckQuestions as loadLegacyMcqQuestions } from './db';
@@ -128,90 +129,134 @@ export async function ensureVaultDriveFileId(uid: string): Promise<string | null
   return cachedVaultFileId;
 }
 
+async function tryDirectDriveApiFetch<T>(
+  cleanedId: string,
+  apiKey: string
+): Promise<{ ok: true; data: T } | { ok: false; fatal: boolean; error: string }> {
+  try {
+    const directRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanedId)}?alt=media&key=${encodeURIComponent(apiKey)}`,
+      { cache: 'no-store' }
+    );
+    if (directRes.ok) {
+      const contentType = (directRes.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        return {
+          ok: false,
+          fatal: true,
+          error:
+            'This ArcadeVault folder is not public yet. Ask the owner to set their ArcadeVault folder in Google Drive to "Anyone with the link (Viewer)".',
+        };
+      }
+      return { ok: true, data: (await directRes.json()) as T };
+    }
+    if (directRes.status === 404) {
+      return {
+        ok: false,
+        fatal: true,
+        error: 'Shared vault file was not found in Google Drive.',
+      };
+    }
+    if (directRes.status === 401 || directRes.status === 403) {
+      const errBody = (await directRes.json().catch(() => null)) as {
+        error?: { message?: string; errors?: Array<{ reason?: string }> };
+      } | null;
+      const reason = errBody?.error?.errors?.[0]?.reason || '';
+      const msg = errBody?.error?.message || '';
+      const isConfigBlock =
+        reason === 'accessNotConfigured' ||
+        reason === 'keyInvalid' ||
+        /api[_ ]key|blocked|disabled/i.test(msg);
+      if (isConfigBlock) {
+        return {
+          ok: false,
+          fatal: false,
+          error:
+            'Google Drive API is not enabled on this app’s browser key yet. Enable Google Drive API in Google Cloud Console for project zealous-notch-s4flp, or publish the app server.',
+        };
+      }
+      return {
+        ok: false,
+        fatal: true,
+        error:
+          'This ArcadeVault folder is not public yet. Ask the owner to set their ArcadeVault folder in Google Drive to "Anyone with the link (Viewer)".',
+      };
+    }
+    return { ok: false, fatal: false, error: `Could not load shared Drive vault (HTTP ${directRes.status}).` };
+  } catch {
+    return { ok: false, fatal: false, error: 'Could not reach Google Drive right now. Check your connection and try again.' };
+  }
+}
+
 async function fetchPublicDrivePayload<T>(driveFileId: string): Promise<T> {
   const cleanedId = driveFileId.trim();
   if (!/^[a-zA-Z0-9_-]{10,120}$/.test(cleanedId)) {
     throw new Error('Invalid shared Google Drive file ID in link.');
   }
 
-  // Optional direct CORS read via Google Drive API when VITE_DRIVE_API_KEY is configured
-  const driveApiKey = (import.meta.env.VITE_DRIVE_API_KEY as string | undefined)?.trim();
-  if (driveApiKey) {
-    try {
-      const directRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(cleanedId)}?alt=media&key=${encodeURIComponent(driveApiKey)}`,
-        { cache: 'no-store' }
-      );
-      if (directRes.ok) {
-        return (await directRes.json()) as T;
-      }
-      if (directRes.status === 404) {
-        throw new Error('Shared vault file was not found in Google Drive.');
-      }
-      if (directRes.status === 401 || directRes.status === 403) {
-        const errBody = (await directRes.json().catch(() => null)) as {
-          error?: { message?: string; errors?: Array<{ reason?: string }> };
-        } | null;
-        const reason = errBody?.error?.errors?.[0]?.reason || '';
-        const isConfigBlock =
-          reason === 'accessNotConfigured' ||
-          reason === 'keyInvalid' ||
-          /api[_ ]key|blocked/i.test(errBody?.error?.message || '');
-        if (!isConfigBlock) {
-          throw new Error(
-            'This ArcadeVault folder is not public yet. Ask the owner to set their ArcadeVault folder in Google Drive to "Anyone with the link (Viewer)".'
-          );
-        }
-      }
-    } catch (err) {
-      if (
-        err instanceof Error &&
-        (err.message.includes('not found in Google Drive') || err.message.includes('not public yet'))
-      ) {
-        throw err;
-      }
-      // Fall through to backend proxy endpoint
-    }
+  // If a dedicated Drive API key is explicitly provided, try direct CORS fetch first
+  const explicitDriveKey = (import.meta.env.VITE_DRIVE_API_KEY as string | undefined)?.trim();
+  if (explicitDriveKey) {
+    const direct = await tryDirectDriveApiFetch<T>(cleanedId, explicitDriveKey);
+    if (direct.ok) return direct.data;
+    if (direct.fatal) throw new Error(direct.error);
   }
 
+  // Try backend proxy endpoint (/api/drive/public/:fileId)
   const endpoint = getApiUrl(`/api/drive/public/${encodeURIComponent(cleanedId)}`);
-  let res: Response;
+  let proxyError: string | null = null;
   try {
-    res = await fetch(endpoint, { cache: 'no-store' });
-  } catch {
-    throw new Error(
-      'Unable to reach the shared vault reader service from this host. If this app was recently updated, publish/redeploy the server (or enable Google Drive API on a browser key with VITE_DRIVE_API_KEY for static hosting like GitHub Pages).'
-    );
-  }
-
-  const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  const isJson = contentType.includes('application/json');
-  let data: unknown = null;
-  if (isJson) {
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
+    const res = await fetch(endpoint, { cache: 'no-store' });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const isJson = contentType.includes('application/json');
+    let data: unknown = null;
+    if (isJson) {
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
     }
+
+    if (res.ok && isJson && data !== null) {
+      return data as T;
+    }
+
+    if (res.ok === false && data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string') {
+      // Genuine response from our live Express server (e.g., 403 Restricted, 404 Not Found in Drive)
+      throw new Error((data as { error: string }).error);
+    }
+
+    proxyError =
+      res.status === 404
+        ? 'The shared vault server endpoint is not live yet.'
+        : 'Could not reach the shared vault server endpoint.';
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('not public yet') ||
+        err.message.includes('still Restricted') ||
+        err.message.includes('not found in Google Drive') ||
+        err.message.includes('Invalid shared Google Drive') ||
+        err.message.includes('did not return valid vault JSON'))
+    ) {
+      throw err;
+    }
+    proxyError = 'Could not reach the shared vault server endpoint.';
   }
 
-  if (!res.ok) {
-    const errMsg =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
-        ? (data as { error: string }).error
-        : res.status === 404
-          ? 'The shared vault reader endpoint is not live on this deployment yet. Ask the owner to publish/redeploy the app.'
-          : `Could not load shared Drive vault (HTTP ${res.status}).`;
-    throw new Error(errMsg);
+  // Fallback for static hosts (e.g. GitHub Pages): direct Google Drive API read using the bundled browser key
+  const bundledKey = typeof firebaseConfig?.apiKey === 'string' ? firebaseConfig.apiKey.trim() : '';
+  if (bundledKey && bundledKey !== explicitDriveKey) {
+    const fallback = await tryDirectDriveApiFetch<T>(cleanedId, bundledKey);
+    if (fallback.ok) return fallback.data;
+    if (fallback.fatal) throw new Error(fallback.error);
+    throw new Error(fallback.error);
   }
 
-  if (!isJson || data === null) {
-    throw new Error(
-      'The shared vault reader endpoint did not return vault data. Make sure the app is published with its backend server running.'
-    );
-  }
-
-  return data as T;
+  throw new Error(
+    proxyError || 'Could not load this shared vault right now. Please try again in a moment.'
+  );
 }
 
 export async function loadPublicDriveVault(driveFileId: string): Promise<VaultDatabaseState> {
