@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   query,
   serverTimestamp,
@@ -169,6 +170,39 @@ export interface InventorySnapshot {
   mcqDecks: McqDeckMeta[];
 }
 
+export async function loadCloudFilesAndFolders(
+  uid: string
+): Promise<{ files: FileRecord[]; fileFolders: FileFolder[] }> {
+  const base = `users/${uid}`;
+  const getUpdatedMs = (data: Record<string, unknown>): number => {
+    const val = data.updatedAt as { toMillis?: () => number } | undefined;
+    return typeof val?.toMillis === 'function' ? val.toMillis() : 0;
+  };
+  const sortNewest = <T extends { id: string }>(docs: Array<{ id: string; data: () => Record<string, unknown> }>): T[] =>
+    docs
+      .map((d) => ({ data: d.data(), id: d.id, ts: getUpdatedMs(d.data()) }))
+      .sort((a, b) => b.ts - a.ts)
+      .map(({ id, data }) => ({ id, ...data }) as T);
+
+  try {
+    const filesQ = query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT));
+    const foldersQ = query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT));
+    const [fileSnap, folderSnap] = await Promise.all([
+      getDocsFromServer(filesQ).catch(() => getDocs(filesQ)),
+      getDocsFromServer(foldersQ).catch(() => getDocs(foldersQ)),
+    ]);
+    const fileFolders = folderSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<FileFolder, 'id'>) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return {
+      files: sortNewest<FileRecord>(fileSnap.docs),
+      fileFolders,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `${base}/files`);
+  }
+}
+
 export async function loadAllInventory(uid: string): Promise<InventorySnapshot> {
   const base = `users/${uid}`;
   const getUpdatedMs = (data: Record<string, unknown>): number => {
@@ -182,13 +216,15 @@ export async function loadAllInventory(uid: string): Promise<InventorySnapshot> 
       .map(({ id, data }) => ({ id, ...data }) as T);
 
   try {
+    const filesQ = query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT));
+    const foldersQ = query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT));
     const [ttSnap, labSnap, noteSnap, intSnap, fileSnap, folderSnap, funSnap, mcqSnap] = await Promise.all([
       getDocs(query(collection(db, base, 'timetable'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'labs'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'notes'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'interviews'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
-      getDocs(query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
-      getDocs(query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
+      getDocsFromServer(filesQ).catch(() => getDocs(filesQ)),
+      getDocsFromServer(foldersQ).catch(() => getDocs(foldersQ)),
       getDocs(query(collection(db, base, 'funItems'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
       getDocs(query(collection(db, base, 'mcqDecks'), where('ownerId', '==', uid), limit(LIST_LIMIT))),
     ]);
@@ -588,9 +624,11 @@ export async function saveCloudFileChunks(uid: string, fileId: string, chunks: s
 export async function loadCloudFileBlob(ownerId: string, fileId: string, mimeType: string): Promise<Blob | null> {
   const path = `users/${ownerId}/files/${fileId}/chunks`;
   try {
-    const snap = await getDocs(
-      query(collection(db, 'users', ownerId, 'files', fileId, 'chunks'), where('ownerId', '==', ownerId), limit(CHUNK_QUERY_LIMIT))
+    const chunksQuery = query(
+      collection(db, 'users', ownerId, 'files', fileId, 'chunks'),
+      limit(CHUNK_QUERY_LIMIT)
     );
+    const snap = await getDocsFromServer(chunksQuery).catch(() => getDocs(chunksQuery));
     if (snap.empty) return null;
     const chunks = snap.docs
       .map((d) => d.data() as { index?: number; data?: string })

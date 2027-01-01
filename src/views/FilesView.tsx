@@ -16,6 +16,7 @@ import {
   Layers,
   Link2,
   Pencil,
+  RefreshCw,
   Trash2,
   UploadCloud,
   X,
@@ -61,6 +62,7 @@ interface FilesViewProps {
   onSaveFolder: (input: { id?: string; name: string; parentId?: string }) => Promise<FileFolder>;
   onDeleteFolder: (folder: FileFolder, mode?: 'move' | 'cascade') => Promise<void>;
   onMoveFile: (file: FileRecord, targetFolderId: string) => Promise<void>;
+  onRefreshFiles?: () => Promise<void>;
   focusFolder?: { folderId: string; nonce: number } | null;
   onFolderOpen?: (folder: FileFolder, pathLabel: string) => void;
   onExternalLinkVisit?: (file: FileRecord) => void;
@@ -92,6 +94,7 @@ export function FilesView({
   onSaveFolder,
   onDeleteFolder,
   onMoveFile,
+  onRefreshFiles,
   focusFolder,
   onFolderOpen,
   onExternalLinkVisit,
@@ -101,6 +104,7 @@ export function FilesView({
   const [draggingDropzone, setDraggingDropzone] = useState(false);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [syncingList, setSyncingList] = useState(false);
   const [defaultSubject, setDefaultSubject] = useState('');
   const [defaultTags, setDefaultTags] = useState<string[]>([]);
 
@@ -764,6 +768,25 @@ export function FilesView({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {onRefreshFiles && (
+            <button
+              type="button"
+              disabled={syncingList}
+              onClick={async () => {
+                setSyncingList(true);
+                try {
+                  await onRefreshFiles();
+                } finally {
+                  setSyncingList(false);
+                }
+              }}
+              title="Refresh files from cloud database"
+              className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingList ? 'animate-spin' : ''}`} />
+              {syncingList ? 'Syncing...' : 'Sync'}
+            </button>
+          )}
           {(['All', ...FILE_KINDS] as const).map((k) => (
             <button
               key={k}

@@ -49,6 +49,7 @@ import {
   ensureUserProfile,
   importSem6Timetable,
   loadAllInventory,
+  loadCloudFilesAndFolders,
   loadMcqDeckQuestions,
   moveFileToFolder,
   saveCloudFileChunks,
@@ -1050,36 +1051,58 @@ export default function App() {
   };
 
   const handleReplaceFile = async (record: FileRecord, replacement: File) => {
-    if (!user) return;
+    if (!user) throw new Error('Sign in first to sync files.');
     let chunks: string[] = [];
     try {
       chunks = await blobToBase64Chunks(replacement);
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : `Could not upload ${replacement.name}`, undefined, 'warn');
-      return;
+      const msg = err instanceof Error ? err.message : `Could not upload ${replacement.name}`;
+      pushToast(msg, undefined, 'warn');
+      throw new Error(msg);
     }
     const classified = classifyUploadedFile(replacement);
     const nextKey = record.storageKey || makeStorageKey(classified.kind.toLowerCase());
     await saveFileBlob(nextKey, replacement).catch(() => undefined);
-    await saveCloudFileChunks(user.uid, record.id, chunks);
-    const saved = await saveFileRecord(user.uid, {
-      id: record.id,
-      title: record.title,
-      fileName: replacement.name,
-      mimeType: replacement.type || record.mimeType,
-      kind: classified.kind === 'Code' || classified.kind === 'Text' ? record.kind : classified.kind,
-      sizeBytes: replacement.size,
-      subject: record.subject,
-      notes: record.notes,
-      tags: record.tags,
-      externalUrl: record.externalUrl,
-      storageKey: nextKey,
-      folderId: record.folderId ?? '',
-      chunkCount: chunks.length,
-    });
-    setFiles((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
-    setPreviewFile(saved);
-    pushToast(`Synced ${replacement.name} to cloud`);
+    try {
+      await saveCloudFileChunks(user.uid, record.id, chunks);
+      const saved = await saveFileRecord(user.uid, {
+        id: record.id,
+        title: record.title,
+        fileName: replacement.name,
+        mimeType: replacement.type || record.mimeType,
+        kind: classified.kind === 'Code' || classified.kind === 'Text' ? record.kind : classified.kind,
+        sizeBytes: replacement.size,
+        subject: record.subject,
+        notes: record.notes,
+        tags: record.tags,
+        externalUrl: record.externalUrl,
+        storageKey: nextKey,
+        folderId: record.folderId ?? '',
+        chunkCount: chunks.length,
+      });
+      setFiles((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
+      setPreviewFile(saved);
+      pushToast(`Synced ${replacement.name} to cloud`);
+    } catch (err) {
+      let msg = err instanceof Error ? err.message : `Failed to sync ${replacement.name} to cloud`;
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        // plain string
+      }
+      pushToast(msg, undefined, 'warn');
+      throw new Error(msg);
+    }
+  };
+
+  const handleRefreshFiles = async () => {
+    const targetUid = readOnlyViewUid ?? user?.uid;
+    if (!targetUid) return;
+    const { files: freshFiles, fileFolders: freshFolders } = await loadCloudFilesAndFolders(targetUid);
+    setFiles(freshFiles);
+    setFileFolders(freshFolders);
+    pushToast('Synced files from cloud');
   };
 
   const handleDeleteFile = async (record: FileRecord) => {
@@ -1727,6 +1750,7 @@ export default function App() {
               onSaveFolder={handleSaveFolder}
               onDeleteFolder={handleDeleteFolder}
               onMoveFile={handleMoveFile}
+              onRefreshFiles={handleRefreshFiles}
               focusFolder={focusFolderTarget}
               onFolderOpen={(folder, pathLabel) =>
                 recordRecentVisit({
