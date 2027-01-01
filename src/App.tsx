@@ -37,6 +37,7 @@ import { sfx } from './lib/audioFx';
 import { formatCodeSnippet } from './lib/codeFormatter';
 import type { LabBatch } from './data/sem6Data';
 import {
+  deleteCloudFileChunks,
   deleteFileFolder,
   deleteFileFolderCascade,
   deleteFileRecord,
@@ -51,6 +52,7 @@ import {
   loadAllInventory,
   loadCloudFilesAndFolders,
   loadMcqDeckQuestions,
+  makeFileDocId,
   moveFileToFolder,
   saveCloudFileChunks,
   saveFileFolder,
@@ -62,6 +64,7 @@ import {
   saveNoteItem,
   saveTimetableEntry,
   seedStarterPack,
+  subscribeCloudFilesAndFolders,
   updateMcqDeckMeta,
   updateNoteMastery,
   updateProfileProgress,
@@ -70,8 +73,6 @@ import {
   blobToBase64Chunks,
   classifyUploadedFile,
   deleteFileBlob,
-  makeStorageKey,
-  saveFileBlob,
   stripExtension,
 } from './lib/fileVault';
 import { doc, getDoc } from 'firebase/firestore';
@@ -159,7 +160,11 @@ export default function App() {
   const [mcqJumpTarget, setMcqJumpTarget] = useState<{ deckId: string; questionIdx?: number; nonce: number } | null>(null);
   const [quizOpen, setQuizOpen] = useState(false);
   const [readerState, setReaderState] = useState<{ item: ReaderItem; autoListen: boolean } | null>(null);
-  const [previewFile, setPreviewFile] = useState<FileRecord | null>(null);
+  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
+  const activePreviewFile = useMemo(
+    () => (previewFileId ? files.find((f) => f.id === previewFileId) ?? null : null),
+    [previewFileId, files]
+  );
   const [recentVisits, setRecentVisits] = useState<RecentVisitItem[]>([]);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => sfx.isMuted());
   const [toasts, setToasts] = useState<XpToast[]>([]);
@@ -356,6 +361,19 @@ export default function App() {
     void refreshUserData(user);
   }, [authReady, user, refreshUserData]);
 
+  // Real-time cloud sync for Files & Papers across all open devices & shared views
+  const liveFilesUid = readOnlyViewUid ?? (authReady && user ? user.uid : null);
+  useEffect(() => {
+    if (!liveFilesUid) return;
+    return subscribeCloudFilesAndFolders(
+      liveFilesUid,
+      ({ files: liveFiles, fileFolders: liveFolders }) => {
+        setFiles(liveFiles);
+        setFileFolders(liveFolders);
+      }
+    );
+  }, [liveFilesUid]);
+
   // Award XP, check Daily Quests & theme unlocks
   const awardXp = useCallback(
     async (baseXp: number, reason: string, questId?: string) => {
@@ -468,7 +486,7 @@ export default function App() {
 
   const openFilePreviewWithHistory = useCallback(
     (file: FileRecord) => {
-      setPreviewFile(file);
+      setPreviewFileId(file.id);
       recordRecentVisit({
         kind: 'file',
         itemId: file.id,
@@ -1012,32 +1030,32 @@ export default function App() {
           pushToast(err instanceof Error ? err.message : `Could not upload ${file.name}`, undefined, 'warn');
           continue;
         }
-        const storageKey = makeStorageKey(classified.kind.toLowerCase());
-        await saveFileBlob(storageKey, file).catch(() => undefined);
-        const saved = await saveFileRecord(user.uid, {
-          title: baseTitle,
-          fileName: file.name,
-          mimeType: file.type || (classified.kind === 'PDF' ? 'application/pdf' : 'application/octet-stream'),
-          kind: classified.kind,
-          sizeBytes: file.size,
-          subject: defaultSubject,
-          notes: '',
-          tags: defaultTags,
-          externalUrl: '',
-          storageKey,
-          folderId: targetFolderId,
-          chunkCount: chunks.length,
-        });
+        const fileId = makeFileDocId();
         try {
-          await saveCloudFileChunks(user.uid, saved.id, chunks);
+          await saveCloudFileChunks(user.uid, fileId, chunks);
+          const saved = await saveFileRecord(user.uid, {
+            id: fileId,
+            mode: 'create',
+            title: baseTitle,
+            fileName: file.name,
+            mimeType: file.type || (classified.kind === 'PDF' ? 'application/pdf' : 'application/octet-stream'),
+            kind: classified.kind,
+            sizeBytes: file.size,
+            subject: defaultSubject,
+            notes: '',
+            tags: defaultTags,
+            externalUrl: '',
+            storageKey: '',
+            folderId: targetFolderId,
+            chunkCount: chunks.length,
+          });
+          setFiles((prev) => [saved, ...prev.filter((f) => f.id !== saved.id)]);
+          storedBinary++;
         } catch (err) {
-          await deleteFileRecord(user.uid, saved.id).catch(() => undefined);
-          await deleteFileBlob(storageKey).catch(() => undefined);
-          pushToast(err instanceof Error ? err.message : `Failed to sync ${file.name} to cloud`, undefined, 'warn');
+          await deleteCloudFileChunks(user.uid, fileId).catch(() => undefined);
+          pushToast(err instanceof Error ? err.message : `Failed to upload ${file.name} to database`, undefined, 'warn');
           continue;
         }
-        setFiles((prev) => [saved, ...prev]);
-        storedBinary++;
       }
     }
 
@@ -1061,12 +1079,14 @@ export default function App() {
       throw new Error(msg);
     }
     const classified = classifyUploadedFile(replacement);
-    const nextKey = record.storageKey || makeStorageKey(classified.kind.toLowerCase());
-    await saveFileBlob(nextKey, replacement).catch(() => undefined);
+    if (record.storageKey) {
+      await deleteFileBlob(record.storageKey).catch(() => undefined);
+    }
     try {
       await saveCloudFileChunks(user.uid, record.id, chunks);
       const saved = await saveFileRecord(user.uid, {
         id: record.id,
+        mode: 'update',
         title: record.title,
         fileName: replacement.name,
         mimeType: replacement.type || record.mimeType,
@@ -1076,15 +1096,15 @@ export default function App() {
         notes: record.notes,
         tags: record.tags,
         externalUrl: record.externalUrl,
-        storageKey: nextKey,
+        storageKey: '',
         folderId: record.folderId ?? '',
         chunkCount: chunks.length,
       });
       setFiles((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
-      setPreviewFile(saved);
-      pushToast(`Synced ${replacement.name} to cloud`);
+      setPreviewFileId(saved.id);
+      pushToast(`Replaced ${replacement.name} globally in database`);
     } catch (err) {
-      let msg = err instanceof Error ? err.message : `Failed to sync ${replacement.name} to cloud`;
+      let msg = err instanceof Error ? err.message : `Failed to sync ${replacement.name} to database`;
       try {
         const parsed = JSON.parse(msg) as { error?: string };
         if (parsed.error) msg = parsed.error;
@@ -1830,9 +1850,9 @@ export default function App() {
       />
 
       <FilePreviewModal
-        file={previewFile}
+        file={activePreviewFile}
         readOnly={Boolean(readOnlyViewUid)}
-        onClose={() => setPreviewFile(null)}
+        onClose={() => setPreviewFileId(null)}
         onReplace={handleReplaceFile}
         onDelete={handleDeleteFile}
       />

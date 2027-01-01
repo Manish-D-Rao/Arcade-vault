@@ -6,6 +6,7 @@ import {
   getDocs,
   getDocsFromServer,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -52,6 +53,10 @@ function sanitizeStr(val: string, max: number): string {
 function makeDocId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+}
+
+export function makeFileDocId(): string {
+  return makeDocId('file');
 }
 
 export function isValidId(id: string): boolean {
@@ -170,20 +175,72 @@ export interface InventorySnapshot {
   mcqDecks: McqDeckMeta[];
 }
 
+function mapFileDocsNewest(docs: Array<{ id: string; data: () => Record<string, unknown> }>): FileRecord[] {
+  return docs
+    .map((d) => {
+      const data = d.data();
+      const val = data.updatedAt as { toMillis?: () => number } | undefined;
+      const updatedAtMs = typeof val?.toMillis === 'function' ? val.toMillis() : 0;
+      return { id: d.id, data, updatedAtMs };
+    })
+    .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+    .map(({ id, data, updatedAtMs }) => ({ id, ...data, updatedAtMs }) as FileRecord);
+}
+
+export function subscribeCloudFilesAndFolders(
+  uid: string,
+  onData: (payload: { files: FileRecord[]; fileFolders: FileFolder[] }) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const base = `users/${uid}`;
+  const filesQ = query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT));
+  const foldersQ = query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT));
+
+  let latestFiles: FileRecord[] | null = null;
+  let latestFolders: FileFolder[] | null = null;
+
+  const emitIfReady = () => {
+    if (latestFiles !== null && latestFolders !== null) {
+      onData({ files: latestFiles, fileFolders: latestFolders });
+    }
+  };
+
+  const unsubFiles = onSnapshot(
+    filesQ,
+    (snap) => {
+      latestFiles = mapFileDocsNewest(snap.docs);
+      emitIfReady();
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, `${base}/files`);
+    }
+  );
+
+  const unsubFolders = onSnapshot(
+    foldersQ,
+    (snap) => {
+      latestFolders = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<FileFolder, 'id'>) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      emitIfReady();
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, `${base}/fileFolders`);
+    }
+  );
+
+  return () => {
+    unsubFiles();
+    unsubFolders();
+  };
+}
+
 export async function loadCloudFilesAndFolders(
   uid: string
 ): Promise<{ files: FileRecord[]; fileFolders: FileFolder[] }> {
   const base = `users/${uid}`;
-  const getUpdatedMs = (data: Record<string, unknown>): number => {
-    const val = data.updatedAt as { toMillis?: () => number } | undefined;
-    return typeof val?.toMillis === 'function' ? val.toMillis() : 0;
-  };
-  const sortNewest = <T extends { id: string }>(docs: Array<{ id: string; data: () => Record<string, unknown> }>): T[] =>
-    docs
-      .map((d) => ({ data: d.data(), id: d.id, ts: getUpdatedMs(d.data()) }))
-      .sort((a, b) => b.ts - a.ts)
-      .map(({ id, data }) => ({ id, ...data }) as T);
-
   try {
     const filesQ = query(collection(db, base, 'files'), where('ownerId', '==', uid), limit(LIST_LIMIT));
     const foldersQ = query(collection(db, base, 'fileFolders'), where('ownerId', '==', uid), limit(LIST_LIMIT));
@@ -195,7 +252,7 @@ export async function loadCloudFilesAndFolders(
       .map((d) => ({ id: d.id, ...(d.data() as Omit<FileFolder, 'id'>) }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return {
-      files: sortNewest<FileRecord>(fileSnap.docs),
+      files: mapFileDocsNewest(fileSnap.docs),
       fileFolders,
     };
   } catch (error) {
@@ -238,7 +295,7 @@ export async function loadAllInventory(uid: string): Promise<InventorySnapshot> 
       labs: sortNewest<LabProgram>(labSnap.docs),
       notes: sortNewest<NoteItem>(noteSnap.docs),
       interviews: sortNewest<InterviewItem>(intSnap.docs),
-      files: sortNewest<FileRecord>(fileSnap.docs),
+      files: mapFileDocsNewest(fileSnap.docs),
       fileFolders,
       funItems: sortNewest<FunItem>(funSnap.docs),
       mcqDecks: sortNewest<McqDeckMeta>(mcqSnap.docs),
@@ -509,6 +566,7 @@ export async function saveFileRecord(
   uid: string,
   input: {
     id?: string;
+    mode?: 'create' | 'update';
     title: string;
     fileName: string;
     mimeType: string;
@@ -524,6 +582,7 @@ export async function saveFileRecord(
   }
 ): Promise<FileRecord> {
   const id = input.id && isValidId(input.id) ? input.id : makeDocId('file');
+  const isUpdate = input.mode ? input.mode === 'update' : Boolean(input.id);
   const path = `users/${uid}/files/${id}`;
   const cleanUrl = isSafeHttpUrl(input.externalUrl) ? sanitizeStr(input.externalUrl, MAX_LEN.url) : '';
   const cleanFolderId = input.folderId && isValidId(input.folderId) ? input.folderId : '';
@@ -548,7 +607,7 @@ export async function saveFileRecord(
   };
   try {
     const ref = doc(db, 'users', uid, 'files', id);
-    if (input.id) {
+    if (isUpdate) {
       const patch: Record<string, unknown> = {
         title: clean.title,
         fileName: clean.fileName,
@@ -570,9 +629,9 @@ export async function saveFileRecord(
     } else {
       await setDoc(ref, { ...clean, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     }
-    return { id, ...clean };
+    return { id, ...clean, updatedAtMs: Date.now() };
   } catch (error) {
-    handleFirestoreError(error, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -587,6 +646,15 @@ async function deleteAllFileChunks(uid: string, fileId: string): Promise<void> {
     snap.docs.forEach((d) => delBatch.delete(d.ref));
     await delBatch.commit();
     if (snap.docs.length < 400) break;
+  }
+}
+
+export async function deleteCloudFileChunks(uid: string, fileId: string): Promise<void> {
+  const path = `users/${uid}/files/${fileId}/chunks`;
+  try {
+    await deleteAllFileChunks(uid, fileId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

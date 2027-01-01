@@ -253,6 +253,7 @@ export interface FileRecord {
   storageKey: string;
   folderId?: string;
   chunkCount?: number;
+  updatedAtMs?: number;
 }
 
 export interface FunItem {

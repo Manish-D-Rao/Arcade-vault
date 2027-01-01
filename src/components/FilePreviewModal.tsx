@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, Trash2, X } from 'lucide-react';
 import { loadCloudFileBlob } from '../lib/db';
-import { formatBytes, getFileBlob, saveFileBlob } from '../lib/fileVault';
+import { formatBytes } from '../lib/fileVault';
 import type { FileRecord } from '../types';
 
 interface FilePreviewModalProps {
@@ -22,7 +22,7 @@ export function FilePreviewModal({
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [replacing, setReplacing] = useState(false);
-  const [missingOnDevice, setMissingOnDevice] = useState(false);
+  const [missingInCloud, setMissingInCloud] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -32,48 +32,37 @@ export function FilePreviewModal({
     setReplaceError(null);
   }, [file?.id]);
 
+  const fileId = file?.id ?? '';
+  const ownerId = file?.ownerId ?? '';
+  const mimeType = file?.mimeType ?? '';
+  const chunkCount = file?.chunkCount ?? 0;
+  const fileName = file?.fileName ?? '';
+  const sizeBytes = file?.sizeBytes ?? 0;
+  const updatedAtMs = file?.updatedAtMs ?? 0;
+
   useEffect(() => {
-    if (!file) return;
+    if (!fileId || !ownerId) return;
     let url: string | null = null;
     let active = true;
 
-    const load = async () => {
-      if (!file.storageKey && !file.chunkCount) {
-        setObjectUrl(null);
-        setMissingOnDevice(true);
-        setCloudError(null);
-        return;
-      }
+    const loadFromDatabase = async () => {
       setLoading(true);
-      setMissingOnDevice(false);
+      setMissingInCloud(false);
       setCloudError(null);
       try {
-        // 1. Check fast local device cache first (skip cache when user explicitly hits Retry)
-        let blob =
-          reloadNonce === 0 && file.storageKey
-            ? await getFileBlob(file.storageKey).catch(() => null)
-            : null;
-
-        // 2. Fallback to cloud Firestore chunks so any device (PC, mobile, shared link) can open it
-        if (!blob && file.ownerId && file.id) {
-          blob = await loadCloudFileBlob(file.ownerId, file.id, file.mimeType);
-          if (blob && file.storageKey) {
-            void saveFileBlob(file.storageKey, blob).catch(() => undefined);
-          }
-        }
-
+        const blob = await loadCloudFileBlob(ownerId, fileId, mimeType);
         if (!active) return;
         if (blob) {
           url = URL.createObjectURL(blob);
           setObjectUrl(url);
         } else {
           setObjectUrl(null);
-          setMissingOnDevice(true);
+          setMissingInCloud(true);
         }
       } catch (err) {
         if (active) {
           setObjectUrl(null);
-          setMissingOnDevice(true);
+          setMissingInCloud(true);
           let detail = err instanceof Error ? err.message : 'Could not fetch file from cloud.';
           try {
             const parsed = JSON.parse(detail) as { error?: string };
@@ -88,12 +77,12 @@ export function FilePreviewModal({
       }
     };
 
-    void load();
+    void loadFromDatabase();
     return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [file, reloadNonce]);
+  }, [fileId, ownerId, mimeType, chunkCount, fileName, sizeBytes, updatedAtMs, reloadNonce]);
 
   if (!file) return null;
 
@@ -126,7 +115,7 @@ export function FilePreviewModal({
             <p className="text-xs font-mono tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
               {file.kind} · {file.fileName} · {formatBytes(file.sizeBytes)} ·{' '}
               <span style={{ color: isSyncedInCloud ? 'var(--accent-success)' : 'var(--accent-warn)' }}>
-                {isSyncedInCloud ? `Cloud synced (${file.chunkCount} chunk${file.chunkCount === 1 ? '' : 's'})` : 'Local device index'}
+                {isSyncedInCloud ? `Stored in DB (${file.chunkCount} chunk${file.chunkCount === 1 ? '' : 's'})` : 'Not in cloud DB'}
               </span>
             </p>
           </div>
@@ -142,7 +131,7 @@ export function FilePreviewModal({
 
         <div className="flex-1 min-h-[340px] p-4 overflow-auto flex flex-col items-center justify-center gap-3" style={{ backgroundColor: 'var(--bg-recessed)' }}>
           {loading ? (
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading file from cloud...</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading file from database...</p>
           ) : objectUrl && file.kind === 'Image' ? (
             <img
               src={objectUrl}
@@ -183,24 +172,22 @@ export function FilePreviewModal({
             <div className="max-w-md text-center space-y-3 p-6">
               <p className="text-sm leading-relaxed" style={{ color: cloudError ? 'var(--accent-danger)' : 'var(--text-muted)' }}>
                 {cloudError
-                  ? `Cloud download error: ${cloudError}`
-                  : missingOnDevice && isSyncedInCloud
-                    ? 'This file is marked as synced in the cloud, but its binary chunks were not found yet. Tap Retry Cloud Sync below, or use Replace File to re-upload it.'
-                    : missingOnDevice
-                      ? 'This older file was uploaded before cloud file storage was enabled, so its raw data only lives on the original upload device. Replace it once to sync it to the cloud for every device.'
+                  ? `Database read failed: ${cloudError}`
+                  : missingInCloud && isSyncedInCloud
+                    ? 'Could not find chunks for this file in the database. Tap Retry below, or use Replace File to re-upload it.'
+                    : missingInCloud
+                      ? 'This older file has no binary data in the cloud database yet. Use Replace File below to upload it to the database for all devices.'
                       : 'Preview is ready to download below.'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {(cloudError || isSyncedInCloud || file.storageKey) && (
-                  <button
-                    type="button"
-                    onClick={() => setReloadNonce((n) => n + 1)}
-                    className="comic-btn comic-btn-secondary px-4 py-2 text-xs"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Retry Cloud Sync
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  className="comic-btn comic-btn-secondary px-4 py-2 text-xs"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
                 {file.externalUrl && (
                   <a
                     href={file.externalUrl}
@@ -219,7 +206,7 @@ export function FilePreviewModal({
 
         {replaceError && (
           <div className="px-5 py-2.5 text-xs font-semibold border-t-2" style={{ borderColor: 'var(--ink)', backgroundColor: 'var(--bg-panel)', color: 'var(--accent-danger)' }}>
-            Sync failed: {replaceError}
+            Replace failed: {replaceError}
           </div>
         )}
 
@@ -248,7 +235,7 @@ export function FilePreviewModal({
                     await onReplace(file, f);
                     setReloadNonce((n) => n + 1);
                   } catch (err) {
-                    setReplaceError(err instanceof Error ? err.message : 'Could not sync file to cloud.');
+                    setReplaceError(err instanceof Error ? err.message : 'Could not sync file to database.');
                   } finally {
                     setReplacing(false);
                     e.target.value = '';
@@ -266,7 +253,7 @@ export function FilePreviewModal({
                 className="comic-btn comic-btn-secondary px-3 py-2 text-xs"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${replacing ? 'animate-spin' : ''}`} />
-                {replacing ? 'Syncing...' : 'Replace File'}
+                {replacing ? 'Uploading...' : 'Replace File'}
               </button>
             )}
             {objectUrl && (

@@ -1273,9 +1273,9 @@ export function FilesView({
                         <h3 className="font-display text-xl font-bold leading-snug">{file.title}</h3>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                           {(file.chunkCount ?? 0) > 0
-                            ? 'Synced in cloud'
+                            ? 'Stored in cloud DB'
                             : file.storageKey
-                              ? 'Saved on original device'
+                              ? 'Not in cloud DB yet'
                               : 'Linked online'}
                           {file.subject ? ` · ${file.subject}` : ''}
                         </p>
