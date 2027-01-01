@@ -148,6 +148,18 @@ service cloud.firestore {
         && isValidUrlOrEmpty(data.externalUrl)
         && data.storageKey is string && data.storageKey.size() <= 140
         && (!('folderId' in data) || (data.folderId is string && (data.folderId == '' || isValidId(data.folderId))))
+        && (!('chunkCount' in data) || (data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 220))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFileChunk(data, userId, fileId) {
+      return data.ownerId == userId
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.fileId == fileId
+        && data.fileId is string && data.fileId.size() <= 128
+        && data.index is number && data.index >= 0 && data.index <= 220
+        && data.data is string && data.data.size() > 0 && data.data.size() <= 750000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -372,7 +384,7 @@ service cloud.firestore {
           ])
           && incoming().keys().hasOnly([
             'ownerId', 'title', 'fileName', 'mimeType', 'kind', 'sizeBytes',
-            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId',
+            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId', 'chunkCount',
             'createdAt', 'updatedAt'
           ])
           && isValidFileRecord(incoming(), userId)
@@ -387,10 +399,38 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'fileName', 'mimeType', 'kind', 'sizeBytes',
-            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId',
+            'subject', 'notes', 'tags', 'externalUrl', 'storageKey', 'folderId', 'chunkCount',
             'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(fileId);
+
+        match /chunks/{chunkId} {
+          allow get, list: if true;
+          allow create: if isOwner(userId)
+            && isVerified()
+            && isValidId(userId) && isValidId(fileId) && isValidId(chunkId)
+            && incoming().keys().hasAll([
+              'ownerId', 'fileId', 'index', 'data', 'createdAt', 'updatedAt'
+            ])
+            && incoming().keys().hasOnly([
+              'ownerId', 'fileId', 'index', 'data', 'createdAt', 'updatedAt'
+            ])
+            && isValidFileChunk(incoming(), userId, fileId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isOwner(userId)
+            && isVerified()
+            && isValidId(userId) && isValidId(fileId) && isValidId(chunkId)
+            && isValidFileChunk(incoming(), userId, fileId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().fileId == existing().fileId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'index', 'data', 'updatedAt'
+            ]);
+          allow delete: if isOwner(userId) && isValidId(userId) && isValidId(fileId) && isValidId(chunkId);
+        }
       }
 
       match /fileFolders/{folderId} {

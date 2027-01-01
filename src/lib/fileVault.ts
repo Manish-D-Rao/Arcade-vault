@@ -112,3 +112,75 @@ export function makeStorageKey(prefix: string): string {
 export function stripExtension(fileName: string): string {
   return fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
 }
+
+export const CLOUD_CHUNK_RAW_BYTES = 540_000; // divisible by 3 -> exact 720,000 Base64 chars per chunk
+export const CLOUD_CHUNK_CHARS = 720_000;
+export const MAX_CLOUD_CHUNKS = 220;
+export const MAX_CLOUD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
+
+function readBlobSliceAsBase64(slice: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const commaIdx = reader.result.indexOf(',');
+        resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
+      } else {
+        reject(new Error('Could not encode file for cloud upload.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read file.'));
+    reader.readAsDataURL(slice);
+  });
+}
+
+export async function blobToBase64Chunks(blob: Blob): Promise<string[]> {
+  if (blob.size <= 0) {
+    throw new Error('Cannot upload an empty file.');
+  }
+  if (blob.size > MAX_CLOUD_FILE_BYTES) {
+    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
+  }
+
+  const chunks: string[] = [];
+  for (let offset = 0; offset < blob.size; offset += CLOUD_CHUNK_RAW_BYTES) {
+    const slice = blob.slice(offset, Math.min(blob.size, offset + CLOUD_CHUNK_RAW_BYTES));
+    const b64 = await readBlobSliceAsBase64(slice);
+    if (b64.length > 0) {
+      chunks.push(b64);
+    }
+  }
+
+  if (chunks.length === 0) {
+    throw new Error('Cannot upload an empty file.');
+  }
+  if (chunks.length > MAX_CLOUD_CHUNKS) {
+    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
+  }
+  return chunks;
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(new ArrayBuffer(len));
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function base64ChunksToBlob(chunks: string[], mimeType: string): Blob {
+  const type = mimeType || 'application/octet-stream';
+  if (chunks.length === 0) {
+    return new Blob([], { type });
+  }
+  const allAligned = chunks.slice(0, -1).every((c) => c.length % 4 === 0);
+  if (allAligned) {
+    const parts: BlobPart[] = chunks.map((chunk) => decodeBase64ToBytes(chunk));
+    return new Blob(parts, { type });
+  }
+  return new Blob([decodeBase64ToBytes(chunks.join(''))], { type });
+}
+
+

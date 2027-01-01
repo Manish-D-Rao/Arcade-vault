@@ -59,7 +59,7 @@ interface FilesViewProps {
   onPreview: (record: FileRecord) => void;
   onDelete: (record: FileRecord) => Promise<void>;
   onSaveFolder: (input: { id?: string; name: string; parentId?: string }) => Promise<FileFolder>;
-  onDeleteFolder: (folder: FileFolder) => Promise<void>;
+  onDeleteFolder: (folder: FileFolder, mode?: 'move' | 'cascade') => Promise<void>;
   onMoveFile: (file: FileRecord, targetFolderId: string) => Promise<void>;
   focusFolder?: { folderId: string; nonce: number } | null;
   onFolderOpen?: (folder: FileFolder, pathLabel: string) => void;
@@ -118,6 +118,12 @@ export function FilesView({
   const [folderNameInput, setFolderNameInput] = useState('');
   const [savingFolder, setSavingFolder] = useState(false);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<{
+    folder: FileFolder;
+    nestedFolders: number;
+    nestedFiles: number;
+  } | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState(false);
 
   // Move file popover state
   const [movingFileId, setMovingFileId] = useState<string | null>(null);
@@ -393,9 +399,43 @@ export function FilesView({
 
   const handleDeleteFolderClick = async (folder: FileFolder) => {
     if (readOnly) return;
-    await onDeleteFolder(folder);
-    if (activeFolderId === folder.id) {
-      setCurrentFolderId(folder.parentId || '');
+    const descSet = new Set<string>([folder.id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of folders) {
+        if (f.parentId && descSet.has(f.parentId) && !descSet.has(f.id)) {
+          descSet.add(f.id);
+          added = true;
+        }
+      }
+    }
+    const nestedFolders = Math.max(0, descSet.size - 1);
+    const nestedFiles = files.filter((f) => f.folderId && descSet.has(f.folderId)).length;
+
+    if (nestedFolders === 0 && nestedFiles === 0) {
+      await onDeleteFolder(folder, 'cascade');
+      if (activeFolderId === folder.id) {
+        setCurrentFolderId(folder.parentId || '');
+      }
+      return;
+    }
+
+    setDeleteFolderTarget({ folder, nestedFolders, nestedFiles });
+  };
+
+  const confirmDeleteFolder = async (mode: 'move' | 'cascade') => {
+    if (!deleteFolderTarget) return;
+    const { folder } = deleteFolderTarget;
+    setDeletingFolder(true);
+    try {
+      await onDeleteFolder(folder, mode);
+      if (activeFolderId === folder.id || (mode === 'cascade' && !folderById.has(activeFolderId))) {
+        setCurrentFolderId(folder.parentId || '');
+      }
+      setDeleteFolderTarget(null);
+    } finally {
+      setDeletingFolder(false);
     }
   };
 
@@ -647,7 +687,7 @@ export function FilesView({
                 </span>
               </div>
               <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Upload papers (PDF), screenshots (PNG/JPG), code files, or notes directly into your active folder, or organize everything into nested folders below.
+                Upload papers (PDF), screenshots (PNG/JPG), code files, or notes up to 100 MB directly into your active folder—synced to the cloud for access on any device.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -791,6 +831,74 @@ export function FilesView({
             </p>
           )}
         </form>
+      )}
+
+      {/* Delete Non-Empty Folder Confirmation */}
+      {deleteFolderTarget && !readOnly && (
+        <div
+          className="comic-panel p-4 sm:p-5 space-y-3"
+          style={{ borderColor: 'var(--accent-danger)', backgroundColor: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent-danger)' }}>
+                Delete Folder "{deleteFolderTarget.folder.name}"
+              </div>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                This folder contains{' '}
+                {deleteFolderTarget.nestedFolders > 0 && (
+                  <strong style={{ color: 'var(--text-main)' }}>
+                    {deleteFolderTarget.nestedFolders} subfolder{deleteFolderTarget.nestedFolders === 1 ? '' : 's'}
+                  </strong>
+                )}
+                {deleteFolderTarget.nestedFolders > 0 && deleteFolderTarget.nestedFiles > 0 ? ' and ' : ''}
+                {deleteFolderTarget.nestedFiles > 0 && (
+                  <strong style={{ color: 'var(--text-main)' }}>
+                    {deleteFolderTarget.nestedFiles} file{deleteFolderTarget.nestedFiles === 1 ? '' : 's'}
+                  </strong>
+                )}
+                . Choose whether to permanently delete everything from the database or keep the contents one level up.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={deletingFolder}
+              onClick={() => setDeleteFolderTarget(null)}
+              aria-label="Close delete folder dialog"
+              className="p-1 hover:opacity-75 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingFolder}
+              onClick={() => setDeleteFolderTarget(null)}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingFolder}
+              onClick={() => void confirmDeleteFolder('move')}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+            >
+              Delete Folder Only (Keep Files)
+            </button>
+            <button
+              type="button"
+              disabled={deletingFolder}
+              onClick={() => void confirmDeleteFolder('cascade')}
+              className="comic-btn comic-btn-danger px-3.5 py-2 text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {deletingFolder ? 'Deleting...' : 'Permanently Delete All'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Edit / Add Drive Link Form */}
@@ -1141,7 +1249,11 @@ export function FilesView({
                         </div>
                         <h3 className="font-display text-xl font-bold leading-snug">{file.title}</h3>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {file.storageKey ? 'Saved on this device' : 'Linked online'}
+                          {(file.chunkCount ?? 0) > 0
+                            ? 'Synced in cloud'
+                            : file.storageKey
+                              ? 'Saved on original device'
+                              : 'Linked online'}
                           {file.subject ? ` · ${file.subject}` : ''}
                         </p>
                         {showFlatAllFiles && (
@@ -1208,7 +1320,7 @@ export function FilesView({
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
                         <div className="flex items-center gap-2">
-                          {file.storageKey && (
+                          {(file.storageKey || (file.chunkCount ?? 0) > 0) && (
                             <button type="button" onClick={() => onPreview(file)} className="comic-btn comic-btn-primary px-3 py-1.5 text-xs">
                               <Eye className="w-3.5 h-3.5" />
                               Open

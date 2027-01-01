@@ -1,18 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, RefreshCw, Trash2, X } from 'lucide-react';
-import { formatBytes, getFileBlob } from '../lib/fileVault';
+import { loadCloudFileBlob } from '../lib/db';
+import { formatBytes, getFileBlob, saveFileBlob } from '../lib/fileVault';
 import type { FileRecord } from '../types';
 
 interface FilePreviewModalProps {
   file: FileRecord | null;
+  readOnly?: boolean;
   onClose: () => void;
   onReplace: (record: FileRecord, replacement: File) => Promise<void>;
   onDelete: (record: FileRecord) => Promise<void>;
 }
 
-export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePreviewModalProps) {
+export function FilePreviewModal({
+  file,
+  readOnly = false,
+  onClose,
+  onReplace,
+  onDelete,
+}: FilePreviewModalProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [missingOnDevice, setMissingOnDevice] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -22,7 +31,7 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
     let active = true;
 
     const load = async () => {
-      if (!file.storageKey) {
+      if (!file.storageKey && !file.chunkCount) {
         setObjectUrl(null);
         setMissingOnDevice(true);
         return;
@@ -30,7 +39,17 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
       setLoading(true);
       setMissingOnDevice(false);
       try {
-        const blob = await getFileBlob(file.storageKey);
+        // 1. Check fast local device cache first
+        let blob = file.storageKey ? await getFileBlob(file.storageKey).catch(() => null) : null;
+
+        // 2. Fallback to cloud Firestore chunks so any device (PC, mobile, shared link) can open it
+        if (!blob && file.ownerId && file.id) {
+          blob = await loadCloudFileBlob(file.ownerId, file.id, file.mimeType);
+          if (blob && file.storageKey) {
+            void saveFileBlob(file.storageKey, blob).catch(() => undefined);
+          }
+        }
+
         if (!active) return;
         if (blob) {
           url = URL.createObjectURL(blob);
@@ -96,9 +115,9 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
           </button>
         </div>
 
-        <div className="flex-1 min-h-[340px] p-4 overflow-auto flex items-center justify-center" style={{ backgroundColor: 'var(--bg-recessed)' }}>
+        <div className="flex-1 min-h-[340px] p-4 overflow-auto flex flex-col items-center justify-center gap-3" style={{ backgroundColor: 'var(--bg-recessed)' }}>
           {loading ? (
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading file preview...</p>
+            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading file from cloud...</p>
           ) : objectUrl && file.kind === 'Image' ? (
             <img
               src={objectUrl}
@@ -108,17 +127,38 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
               style={{ borderColor: 'var(--ink)' }}
             />
           ) : objectUrl && file.kind === 'PDF' ? (
-            <iframe
-              src={objectUrl}
-              title={file.title}
-              className="w-full h-[62vh] rounded-lg border-2 bg-white"
-              style={{ borderColor: 'var(--ink)' }}
-            />
+            <>
+              <iframe
+                src={objectUrl}
+                title={file.title}
+                className="w-full h-[58vh] rounded-lg border-2 bg-white"
+                style={{ borderColor: 'var(--ink)' }}
+              />
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <a
+                  href={objectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="comic-btn comic-btn-secondary px-3.5 py-1.5 text-xs"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Open PDF Fullscreen
+                </a>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="comic-btn comic-btn-primary px-3.5 py-1.5 text-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download PDF
+                </button>
+              </div>
+            </>
           ) : (
             <div className="max-w-md text-center space-y-3 p-6">
               <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
                 {missingOnDevice
-                  ? 'This file index is synced to your account, while the raw file itself is stored on the device where you uploaded it. Replace it here or open your linked URL below.'
+                  ? 'This older file was uploaded before cloud file storage was enabled, so its raw data only lives on the original upload device. Replace it once to sync it to the cloud for every device.'
                   : 'Preview is ready to download below.'}
               </p>
               {file.externalUrl && (
@@ -147,27 +187,37 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
           className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-t-2"
           style={{ borderColor: 'var(--ink)', backgroundColor: 'var(--bg-surface)' }}
         >
-          <input
-            ref={inputRef}
-            type="file"
-            className="hidden"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) {
-                await onReplace(file, f);
-                e.target.value = '';
-              }
-            }}
-          />
+          {!readOnly && (
+            <input
+              ref={inputRef}
+              type="file"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) {
+                  setReplacing(true);
+                  try {
+                    await onReplace(file, f);
+                  } finally {
+                    setReplacing(false);
+                    e.target.value = '';
+                  }
+                }
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              className="comic-btn comic-btn-secondary px-3 py-2 text-xs"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Replace File
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={replacing}
+                onClick={() => inputRef.current?.click()}
+                className="comic-btn comic-btn-secondary px-3 py-2 text-xs"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${replacing ? 'animate-spin' : ''}`} />
+                {replacing ? 'Syncing...' : 'Replace File'}
+              </button>
+            )}
             {objectUrl && (
               <button
                 type="button"
@@ -179,17 +229,19 @@ export function FilePreviewModal({ file, onClose, onReplace, onDelete }: FilePre
               </button>
             )}
           </div>
-          <button
-            type="button"
-            onClick={async () => {
-              await onDelete(file);
-              onClose();
-            }}
-            className="comic-btn comic-btn-danger px-3 py-2 text-xs"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onDelete(file);
+                onClose();
+              }}
+              className="comic-btn comic-btn-danger px-3 py-2 text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </button>
+          )}
         </div>
       </div>
     </div>

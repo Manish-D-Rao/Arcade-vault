@@ -38,6 +38,7 @@ import { formatCodeSnippet } from './lib/codeFormatter';
 import type { LabBatch } from './data/sem6Data';
 import {
   deleteFileFolder,
+  deleteFileFolderCascade,
   deleteFileRecord,
   deleteFunItem,
   deleteInterviewItem,
@@ -50,6 +51,7 @@ import {
   loadAllInventory,
   loadMcqDeckQuestions,
   moveFileToFolder,
+  saveCloudFileChunks,
   saveFileFolder,
   saveFileRecord,
   saveFunItem,
@@ -64,6 +66,7 @@ import {
   updateProfileProgress,
 } from './lib/db';
 import {
+  blobToBase64Chunks,
   classifyUploadedFile,
   deleteFileBlob,
   makeStorageKey,
@@ -1001,8 +1004,15 @@ export default function App() {
         setNotes((prev) => [saved, ...prev]);
         importedNotes++;
       } else {
+        let chunks: string[] = [];
+        try {
+          chunks = await blobToBase64Chunks(file);
+        } catch (err) {
+          pushToast(err instanceof Error ? err.message : `Could not upload ${file.name}`, undefined, 'warn');
+          continue;
+        }
         const storageKey = makeStorageKey(classified.kind.toLowerCase());
-        await saveFileBlob(storageKey, file);
+        await saveFileBlob(storageKey, file).catch(() => undefined);
         const saved = await saveFileRecord(user.uid, {
           title: baseTitle,
           fileName: file.name,
@@ -1015,7 +1025,16 @@ export default function App() {
           externalUrl: '',
           storageKey,
           folderId: targetFolderId,
+          chunkCount: chunks.length,
         });
+        try {
+          await saveCloudFileChunks(user.uid, saved.id, chunks);
+        } catch (err) {
+          await deleteFileRecord(user.uid, saved.id).catch(() => undefined);
+          await deleteFileBlob(storageKey).catch(() => undefined);
+          pushToast(err instanceof Error ? err.message : `Failed to sync ${file.name} to cloud`, undefined, 'warn');
+          continue;
+        }
         setFiles((prev) => [saved, ...prev]);
         storedBinary++;
       }
@@ -1025,14 +1044,24 @@ export default function App() {
     if (storedBinary > 0) parts.push(`${storedBinary} file${storedBinary > 1 ? 's' : ''}`);
     if (importedCode > 0) parts.push(`${importedCode} lab${importedCode > 1 ? 's' : ''} routed to Lab Vault`);
     if (importedNotes > 0) parts.push(`${importedNotes} note${importedNotes > 1 ? 's' : ''} routed to Notes`);
-    await awardXp(15, `Uploaded ${parts.join(', ')}`, 'q_upload');
+    if (parts.length > 0) {
+      await awardXp(15, `Uploaded ${parts.join(', ')}`, 'q_upload');
+    }
   };
 
   const handleReplaceFile = async (record: FileRecord, replacement: File) => {
     if (!user) return;
+    let chunks: string[] = [];
+    try {
+      chunks = await blobToBase64Chunks(replacement);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : `Could not upload ${replacement.name}`, undefined, 'warn');
+      return;
+    }
     const classified = classifyUploadedFile(replacement);
     const nextKey = record.storageKey || makeStorageKey(classified.kind.toLowerCase());
-    await saveFileBlob(nextKey, replacement);
+    await saveFileBlob(nextKey, replacement).catch(() => undefined);
+    await saveCloudFileChunks(user.uid, record.id, chunks);
     const saved = await saveFileRecord(user.uid, {
       id: record.id,
       title: record.title,
@@ -1046,10 +1075,11 @@ export default function App() {
       externalUrl: record.externalUrl,
       storageKey: nextKey,
       folderId: record.folderId ?? '',
+      chunkCount: chunks.length,
     });
     setFiles((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
     setPreviewFile(saved);
-    pushToast(`Replaced with ${replacement.name}`);
+    pushToast(`Synced ${replacement.name} to cloud`);
   };
 
   const handleDeleteFile = async (record: FileRecord) => {
@@ -1074,8 +1104,45 @@ export default function App() {
     return saved;
   };
 
-  const handleDeleteFolder = async (folder: FileFolder) => {
+  const handleDeleteFolder = async (folder: FileFolder, mode: 'move' | 'cascade' = 'move') => {
     if (!user) return;
+    if (mode === 'cascade') {
+      const folderSet = new Set<string>([folder.id]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const f of fileFolders) {
+          if (f.parentId && folderSet.has(f.parentId) && !folderSet.has(f.id)) {
+            folderSet.add(f.id);
+            added = true;
+          }
+        }
+      }
+      const folderIdsToDelete = Array.from(folderSet);
+      const filesToDelete = files.filter((f) => f.folderId && folderSet.has(f.folderId));
+      await Promise.all(
+        filesToDelete
+          .filter((f) => f.storageKey)
+          .map((f) => deleteFileBlob(f.storageKey).catch(() => undefined))
+      );
+      await deleteFileFolderCascade(
+        user.uid,
+        folderIdsToDelete,
+        filesToDelete.map((f) => f.id)
+      );
+      const fileIdSet = new Set(filesToDelete.map((f) => f.id));
+      setFileFolders((prev) => prev.filter((f) => !folderSet.has(f.id)));
+      setFiles((prev) => prev.filter((f) => !fileIdSet.has(f.id)));
+      folderIdsToDelete.forEach((fid) => removeRecentVisit('folder', fid));
+      filesToDelete.forEach((f) => removeRecentVisit('file', f.id));
+      pushToast(
+        filesToDelete.length > 0
+          ? `Permanently deleted "${folder.name}" and ${filesToDelete.length} file${filesToDelete.length === 1 ? '' : 's'}`
+          : `Permanently deleted folder "${folder.name}"`
+      );
+      return;
+    }
+
     const childFolderIds = fileFolders.filter((f) => f.parentId === folder.id).map((f) => f.id);
     const childFileIds = files.filter((f) => (f.folderId || '') === folder.id).map((f) => f.id);
     const fallbackParentId = folder.parentId || '';
@@ -1089,7 +1156,7 @@ export default function App() {
       prev.map((f) => ((f.folderId || '') === folder.id ? { ...f, folderId: fallbackParentId } : f))
     );
     removeRecentVisit('folder', folder.id);
-    pushToast(`Deleted folder "${folder.name}"`);
+    pushToast(`Deleted folder "${folder.name}" (contents moved up)`);
   };
 
   const handleMoveFile = async (file: FileRecord, targetFolderId: string) => {
@@ -1740,6 +1807,7 @@ export default function App() {
 
       <FilePreviewModal
         file={previewFile}
+        readOnly={Boolean(readOnlyViewUid)}
         onClose={() => setPreviewFile(null)}
         onReplace={handleReplaceFile}
         onDelete={handleDeleteFile}

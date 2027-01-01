@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { base64ChunksToBlob, MAX_CLOUD_CHUNKS } from './fileVault';
 import {
   clampTags,
   computeRank,
@@ -483,12 +484,17 @@ export async function saveFileRecord(
     externalUrl: string;
     storageKey: string;
     folderId?: string;
+    chunkCount?: number;
   }
 ): Promise<FileRecord> {
   const id = input.id && isValidId(input.id) ? input.id : makeDocId('file');
   const path = `users/${uid}/files/${id}`;
   const cleanUrl = isSafeHttpUrl(input.externalUrl) ? sanitizeStr(input.externalUrl, MAX_LEN.url) : '';
   const cleanFolderId = input.folderId && isValidId(input.folderId) ? input.folderId : '';
+  const cleanChunkCount =
+    typeof input.chunkCount === 'number' && Number.isFinite(input.chunkCount)
+      ? Math.max(0, Math.min(MAX_CLOUD_CHUNKS, Math.floor(input.chunkCount)))
+      : undefined;
   const clean = {
     ownerId: uid,
     title: sanitizeStr(input.title, MAX_LEN.fileTitle) || 'Untitled Resource',
@@ -502,11 +508,12 @@ export async function saveFileRecord(
     externalUrl: cleanUrl,
     storageKey: sanitizeStr(input.storageKey, MAX_LEN.storageKey),
     folderId: cleanFolderId,
+    ...(cleanChunkCount !== undefined ? { chunkCount: cleanChunkCount } : {}),
   };
   try {
     const ref = doc(db, 'users', uid, 'files', id);
     if (input.id) {
-      await updateDoc(ref, {
+      const patch: Record<string, unknown> = {
         title: clean.title,
         fileName: clean.fileName,
         mimeType: clean.mimeType,
@@ -519,13 +526,81 @@ export async function saveFileRecord(
         storageKey: clean.storageKey,
         folderId: clean.folderId,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (cleanChunkCount !== undefined) {
+        patch.chunkCount = cleanChunkCount;
+      }
+      await updateDoc(ref, patch);
     } else {
       await setDoc(ref, { ...clean, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
     }
     return { id, ...clean };
   } catch (error) {
     handleFirestoreError(error, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+const CHUNK_QUERY_LIMIT = MAX_CLOUD_CHUNKS + 10;
+
+async function deleteAllFileChunks(uid: string, fileId: string): Promise<void> {
+  const chunksCol = collection(db, 'users', uid, 'files', fileId, 'chunks');
+  while (true) {
+    const snap = await getDocs(query(chunksCol, limit(400)));
+    if (snap.empty) break;
+    const delBatch = writeBatch(db);
+    snap.docs.forEach((d) => delBatch.delete(d.ref));
+    await delBatch.commit();
+    if (snap.docs.length < 400) break;
+  }
+}
+
+export async function saveCloudFileChunks(uid: string, fileId: string, chunks: string[]): Promise<void> {
+  const path = `users/${uid}/files/${fileId}/chunks`;
+  try {
+    // Delete any existing chunks first when replacing a file
+    await deleteAllFileChunks(uid, fileId);
+
+    // Write chunks in batches of 5 (~3.6 MB max per batch, safely under Firestore 10 MiB write batch cap)
+    const BATCH_SIZE = 5;
+    for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
+      const batchWrite = writeBatch(db);
+      const ts = serverTimestamp();
+      const slice = chunks.slice(start, start + BATCH_SIZE);
+      slice.forEach((chunkData, offset) => {
+        const index = start + offset;
+        const chunkRef = doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${index}`);
+        batchWrite.set(chunkRef, {
+          ownerId: uid,
+          fileId,
+          index,
+          data: chunkData,
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      });
+      await batchWrite.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadCloudFileBlob(ownerId: string, fileId: string, mimeType: string): Promise<Blob | null> {
+  const path = `users/${ownerId}/files/${fileId}/chunks`;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'users', ownerId, 'files', fileId, 'chunks'), where('ownerId', '==', ownerId), limit(CHUNK_QUERY_LIMIT))
+    );
+    if (snap.empty) return null;
+    const chunks = snap.docs
+      .map((d) => d.data() as { index?: number; data?: string })
+      .filter((c) => typeof c.data === 'string' && typeof c.index === 'number')
+      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+      .map((c) => c.data as string);
+    if (chunks.length === 0) return null;
+    return base64ChunksToBlob(chunks, mimeType);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
@@ -545,6 +620,7 @@ export async function moveFileToFolder(uid: string, fileId: string, folderId: st
 export async function deleteFileRecord(uid: string, id: string): Promise<void> {
   const path = `users/${uid}/files/${id}`;
   try {
+    await deleteAllFileChunks(uid, id);
     await deleteDoc(doc(db, 'users', uid, 'files', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -596,29 +672,64 @@ export async function deleteFileFolder(
   const path = `users/${uid}/fileFolders/${folderId}`;
   const nextParent = fallbackParentId && isValidId(fallbackParentId) && fallbackParentId !== folderId ? fallbackParentId : '';
   try {
-    const batchWrite = writeBatch(db);
     const ts = serverTimestamp();
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
     for (const childId of childFolderIds) {
       if (childId !== folderId && isValidId(childId)) {
-        batchWrite.update(doc(db, 'users', uid, 'fileFolders', childId), {
-          parentId: nextParent,
-          updatedAt: ts,
-        });
+        ops.push((b) =>
+          b.update(doc(db, 'users', uid, 'fileFolders', childId), {
+            parentId: nextParent,
+            updatedAt: ts,
+          })
+        );
       }
     }
 
     for (const fileId of childFileIds) {
       if (isValidId(fileId)) {
-        batchWrite.update(doc(db, 'users', uid, 'files', fileId), {
-          folderId: nextParent,
-          updatedAt: ts,
-        });
+        ops.push((b) =>
+          b.update(doc(db, 'users', uid, 'files', fileId), {
+            folderId: nextParent,
+            updatedAt: ts,
+          })
+        );
       }
     }
 
-    batchWrite.delete(doc(db, 'users', uid, 'fileFolders', folderId));
-    await batchWrite.commit();
+    ops.push((b) => b.delete(doc(db, 'users', uid, 'fileFolders', folderId)));
+
+    for (let start = 0; start < ops.length; start += 400) {
+      const batchWrite = writeBatch(db);
+      ops.slice(start, start + 400).forEach((apply) => apply(batchWrite));
+      await batchWrite.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteFileFolderCascade(
+  uid: string,
+  folderIds: string[],
+  fileIds: string[]
+): Promise<void> {
+  const path = `users/${uid}/fileFolders`;
+  try {
+    for (const fileId of fileIds) {
+      if (isValidId(fileId)) {
+        await deleteFileRecord(uid, fileId);
+      }
+    }
+
+    const validFolders = folderIds.filter((fid) => isValidId(fid));
+    for (let start = 0; start < validFolders.length; start += 400) {
+      const batchWrite = writeBatch(db);
+      validFolders.slice(start, start + 400).forEach((fid) => {
+        batchWrite.delete(doc(db, 'users', uid, 'fileFolders', fid));
+      });
+      await batchWrite.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
