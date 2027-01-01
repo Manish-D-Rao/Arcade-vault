@@ -891,11 +891,11 @@ export function FilesView({
                   setSyncingList(false);
                 }
               }}
-              title="Refresh files from Google Drive vault"
+              title={readOnly ? 'Refresh shared files from Google Drive' : 'Refresh files from Google Drive vault'}
               className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingList ? 'animate-spin' : ''}`} />
-              {syncingList ? 'Syncing...' : 'Sync'}
+              {syncingList ? (readOnly ? 'Refreshing...' : 'Syncing...') : (readOnly ? 'Refresh' : 'Sync')}
             </button>
           )}
           {(['All', ...FILE_KINDS] as const).map((k) => (
@@ -1459,11 +1459,13 @@ export function FilesView({
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
                           {file.storageKey?.startsWith('gdrive:')
                             ? 'Stored in Google Drive'
-                            : (file.chunkCount ?? 0) > 0
-                              ? 'Stored in cloud DB'
-                              : file.storageKey
-                                ? 'Not synced yet'
-                                : 'Linked online'}
+                            : readOnly
+                              ? 'Linked online'
+                              : (file.chunkCount ?? 0) > 0
+                                ? 'Stored in cloud DB'
+                                : file.storageKey
+                                  ? 'Not synced yet'
+                                  : 'Linked online'}
                           {file.subject ? ` · ${file.subject}` : ''}
                         </p>
                         {showFlatAllFiles && (
@@ -1530,18 +1532,25 @@ export function FilesView({
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
                         <div className="flex items-center gap-2">
-                          {file.externalUrl && (
-                            <a
-                              href={file.externalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => onExternalLinkVisit?.(file)}
-                              className="comic-btn comic-btn-primary px-3 py-1.5 text-xs"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              Open in Drive
-                            </a>
-                          )}
+                          {(() => {
+                            const driveFallbackUrl = file.storageKey?.startsWith('gdrive:')
+                              ? `https://drive.google.com/file/d/${encodeURIComponent(file.storageKey.slice('gdrive:'.length))}/view`
+                              : '';
+                            const openHref = file.externalUrl || driveFallbackUrl;
+                            if (!openHref) return null;
+                            return (
+                              <a
+                                href={openHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => onExternalLinkVisit?.(file)}
+                                className="comic-btn comic-btn-primary px-3 py-1.5 text-xs"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Open in Drive
+                              </a>
+                            );
+                          })()}
                         </div>
                         {!readOnly && (
                           <div className="flex items-center gap-1">

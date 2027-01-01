@@ -126,7 +126,7 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly
     const q = search.trim().toLowerCase();
     return labs.filter((lab) => {
       if (langFilter !== 'All' && lab.language !== langFilter) return false;
-      if (statusFilter !== 'All' && lab.status !== statusFilter) return false;
+      if (!readOnly && statusFilter !== 'All' && lab.status !== statusFilter) return false;
       if (!q) return true;
       return (
         lab.title.toLowerCase().includes(q) ||
@@ -135,7 +135,7 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly
         lab.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [labs, search, langFilter, statusFilter]);
+  }, [labs, search, langFilter, statusFilter, readOnly]);
 
   const activeLab = labs.find((l) => l.id === selectedId) ?? filtered[0] ?? null;
 
@@ -356,7 +356,7 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly
           <option value="All">All Languages</option>
           {LAB_LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
         </select>
-        {(['All', ...LAB_STATUSES] as const).map((s) => (
+        {!readOnly && (['All', ...LAB_STATUSES] as const).map((s) => (
           <button
             key={s}
             type="button"
@@ -400,18 +400,20 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly
                 >
                   <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     <span>{[lab.experimentNo, lab.language].filter(Boolean).join(' · ')}</span>
-                    <span
-                      style={{
-                        color:
-                          lab.status === 'Viva Ready'
-                            ? 'var(--accent-success)'
-                            : lab.status === 'Tested'
-                              ? 'var(--accent-warn)'
-                              : 'var(--text-muted)',
-                      }}
-                    >
-                      {lab.status}
-                    </span>
+                    {!readOnly && (
+                      <span
+                        style={{
+                          color:
+                            lab.status === 'Viva Ready'
+                              ? 'var(--accent-success)'
+                              : lab.status === 'Tested'
+                                ? 'var(--accent-warn)'
+                                : 'var(--text-muted)',
+                        }}
+                      >
+                        {lab.status}
+                      </span>
+                    )}
                   </div>
                   <p className="text-sm font-bold leading-snug">{lab.title}</p>
                   {(lab.subject || lab.tags.length > 0) && (
@@ -481,8 +483,8 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {[activeLab.subject || 'Lab Program', activeLab.experimentNo, activeLab.language, activeLab.status].filter(Boolean).join(' · ')}
-                      {isInlineDirty && (
+                      {[activeLab.subject || 'Lab Program', activeLab.experimentNo, activeLab.language, readOnly ? '' : activeLab.status].filter(Boolean).join(' · ')}
+                      {!readOnly && isInlineDirty && (
                         <span className="ml-2 font-bold" style={{ color: 'var(--accent-warn)' }}>
                           · Unsaved changes
                         </span>

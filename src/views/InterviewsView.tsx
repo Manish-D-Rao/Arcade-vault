@@ -54,7 +54,7 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
       if (catFilter !== 'All' && item.category !== catFilter) return false;
-      if (statusFilter !== 'All' && item.status !== statusFilter) return false;
+      if (!readOnly && statusFilter !== 'All' && item.status !== statusFilter) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -62,7 +62,7 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly
         item.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [items, search, catFilter, statusFilter]);
+  }, [items, search, catFilter, statusFilter, readOnly]);
 
   const openNew = () => {
     setEditingId(undefined);
@@ -113,7 +113,9 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly
     id: item.id,
     source: 'interview',
     title: item.title,
-    kicker: `${item.category} · ${item.difficulty} · ${item.status}`,
+    kicker: readOnly
+      ? `${item.category} · ${item.difficulty}`
+      : `${item.category} · ${item.difficulty} · ${item.status}`,
     text: item.approach || item.title,
     tags: item.tags,
     link: item.link || undefined,
@@ -142,15 +144,17 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly
             {c}
           </button>
         ))}
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'All' | InterviewStatus)}
-          className="comic-input px-3 py-1.5 text-xs font-semibold"
-          aria-label="Filter by status"
-        >
-          <option value="All">All Statuses</option>
-          {INTERVIEW_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
+        {!readOnly && (
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'All' | InterviewStatus)}
+            className="comic-input px-3 py-1.5 text-xs font-semibold"
+            aria-label="Filter by status"
+          >
+            <option value="All">All Statuses</option>
+            {INTERVIEW_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
       </div>
 
       {!readOnly && formOpen && (
@@ -205,18 +209,20 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   <span>{item.category} · {item.difficulty}</span>
-                  <span
-                    style={{
-                      color:
-                        item.status === 'Confident'
-                          ? 'var(--accent-success)'
-                          : item.status === 'Practicing'
-                            ? 'var(--accent-warn)'
-                            : 'var(--text-muted)',
-                    }}
-                  >
-                    {item.status}
-                  </span>
+                  {!readOnly && (
+                    <span
+                      style={{
+                        color:
+                          item.status === 'Confident'
+                            ? 'var(--accent-success)'
+                            : item.status === 'Practicing'
+                              ? 'var(--accent-warn)'
+                              : 'var(--text-muted)',
+                      }}
+                    >
+                      {item.status}
+                    </span>
+                  )}
                 </div>
                 <h3 className="font-display text-xl font-bold leading-snug">{item.title}</h3>
                 <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>

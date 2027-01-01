@@ -24,9 +24,10 @@ function randomFood(snake: Point[]): Point {
 interface SnakeGameProps {
   bestScore: number;
   onScoreSubmit: (score: number) => void;
+  readOnly?: boolean;
 }
 
-export function BugZapSnake({ bestScore, onScoreSubmit }: SnakeGameProps) {
+export function BugZapSnake({ bestScore, onScoreSubmit, readOnly = false }: SnakeGameProps) {
   const [phase, setPhase] = useState<GamePhase>('TITLE');
   const [score, setScore] = useState(0);
   const [snake, setSnake] = useState<Point[]>([
@@ -162,9 +163,13 @@ export function BugZapSnake({ bestScore, onScoreSubmit }: SnakeGameProps) {
             </h3>
             <p className="text-xs text-slate-300 max-w-[200px]">
               {phase === 'TITLE'
-                ? 'Arrow keys or D-pad to move. Hit 5+ to clear the daily snake quest.'
+                ? readOnly
+                  ? 'Use arrow keys or D-pad to move.'
+                  : 'Arrow keys or D-pad to move. Hit 5+ to clear the daily snake quest.'
                 : phase === 'GAME_OVER'
-                  ? `Personal best: ${Math.max(bestScore, score)}`
+                  ? readOnly
+                    ? `Session best: ${Math.max(bestScore, score)}`
+                    : `Personal best: ${Math.max(bestScore, score)}`
                   : 'Press Resume to keep playing.'}
             </p>
             <button
@@ -183,7 +188,7 @@ export function BugZapSnake({ bestScore, onScoreSubmit }: SnakeGameProps) {
         <div>
           <h3 className="font-display text-2xl font-bold">Bug-Zap Snake</h3>
           <p className="text-sm font-mono tabular-nums mt-1" style={{ color: 'var(--text-muted)' }}>
-            Score {score} · Best {bestScore}
+            Score {score} · {readOnly ? `Session best ${bestScore}` : `Best ${bestScore}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -243,9 +248,10 @@ function buildDeck(): MemoryCard[] {
 interface MemoryFlipProps {
   bestMoves: number;
   onComplete: (moves: number) => void;
+  readOnly?: boolean;
 }
 
-export function SyntaxMemoryFlip({ bestMoves, onComplete }: MemoryFlipProps) {
+export function SyntaxMemoryFlip({ bestMoves, onComplete, readOnly = false }: MemoryFlipProps) {
   const [deck, setDeck] = useState<MemoryCard[]>(() => buildDeck());
   const [flippedIds, setFlippedIds] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
@@ -300,7 +306,7 @@ export function SyntaxMemoryFlip({ bestMoves, onComplete }: MemoryFlipProps) {
         <div>
           <h3 className="font-display text-2xl font-bold">Syntax Memory Flip</h3>
           <p className="text-sm font-mono tabular-nums mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            Moves {moves} · Best {bestMoves > 0 ? bestMoves : '—'}
+            Moves {moves} · {readOnly ? `Session best ${bestMoves > 0 ? bestMoves : '—'}` : `Best ${bestMoves > 0 ? bestMoves : '—'}`}
           </p>
         </div>
         <button type="button" onClick={reset} className="comic-btn comic-btn-secondary px-3 py-2 text-xs">

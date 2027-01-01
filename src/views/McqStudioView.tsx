@@ -335,7 +335,7 @@ export function McqStudioView({
 
                   <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     <span>{deck.answeredCount}/{deck.totalCount} keyed</span>
-                    {deck.lastPracticeScore >= 0 && deck.lastPracticeTotal > 0 && (
+                    {!readOnly && deck.lastPracticeScore >= 0 && deck.lastPracticeTotal > 0 && (
                       <>
                         <span>·</span>
                         <span style={{ color: 'var(--accent-success)' }}>

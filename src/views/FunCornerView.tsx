@@ -78,6 +78,8 @@ export function FunCornerView({
   const [tag, setTag] = useState('Chill');
   const [error, setError] = useState<string | null>(null);
   const [bannerFailed, setBannerFailed] = useState(false);
+  const [guestSnakeBest, setGuestSnakeBest] = useState(0);
+  const [guestMemoryBest, setGuestMemoryBest] = useState(0);
   const imgRef = useRef<HTMLInputElement | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -155,9 +157,29 @@ export function FunCornerView({
 
       {/* Active Mini-Game */}
       {activeGame === 'snake' ? (
-        <BugZapSnake bestScore={bestSnakeScore} onScoreSubmit={onSnakeScore} />
+        <BugZapSnake
+          readOnly={readOnly}
+          bestScore={readOnly ? guestSnakeBest : bestSnakeScore}
+          onScoreSubmit={(score) => {
+            if (readOnly) {
+              setGuestSnakeBest((prev) => Math.max(prev, score));
+            } else {
+              onSnakeScore(score);
+            }
+          }}
+        />
       ) : (
-        <SyntaxMemoryFlip bestMoves={bestMemoryMoves} onComplete={onMemoryComplete} />
+        <SyntaxMemoryFlip
+          readOnly={readOnly}
+          bestMoves={readOnly ? guestMemoryBest : bestMemoryMoves}
+          onComplete={(moves) => {
+            if (readOnly) {
+              setGuestMemoryBest((prev) => (prev === 0 || moves < prev ? moves : prev));
+            } else {
+              onMemoryComplete(moves);
+            }
+          }}
+        />
       )}
 
       {/* Memes & Links Stash */}

@@ -372,29 +372,26 @@ export default function App() {
           getDoc(doc(db, 'users', readOnlyViewUid)).then((snap) => (snap.exists() ? (snap.data() as UserProfile) : null)).catch(() => null),
           loadLegacyAllInventory(readOnlyViewUid),
         ]);
-        if (prof) {
-          setProfile(prof);
-        } else {
-          setProfile({
-            ownerId: readOnlyViewUid,
-            displayName: 'Shared Vault',
-            xp: 0,
-            level: 1,
-            streakCount: 0,
-            lastActiveDate: '2026-12-31',
-            dailyQuestDate: '2026-12-31',
-            completedQuestIds: [],
-            dailyXpEarned: 0,
-            activeTheme: 'arcade',
-            bestSnakeScore: 0,
-            bestMemoryMoves: 0,
-            starterPackLoaded: true,
-          });
-        }
+        const today = new Date().toISOString().slice(0, 10);
+        setProfile({
+          ownerId: readOnlyViewUid,
+          displayName: prof?.displayName || 'Shared Vault',
+          xp: 0,
+          level: 1,
+          streakCount: 0,
+          lastActiveDate: today,
+          dailyQuestDate: today,
+          completedQuestIds: [],
+          dailyXpEarned: 0,
+          activeTheme: 'arcade',
+          bestSnakeScore: 0,
+          bestMemoryMoves: 0,
+          starterPackLoaded: true,
+        });
         setTimetable(inv.timetable);
         setLabs(inv.labs);
-        setNotes(inv.notes);
-        setMcqDecks(inv.mcqDecks);
+        setNotes(inv.notes.map((n) => ({ ...n, mastery: 0, lastReviewedAt: '' })));
+        setMcqDecks(inv.mcqDecks.map((d) => ({ ...d, lastPracticeScore: -1, lastPracticeTotal: 0 })));
         setInterviews(inv.interviews);
         setFiles(inv.files);
         setFileFolders(inv.fileFolders);

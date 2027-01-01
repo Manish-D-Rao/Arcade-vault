@@ -155,7 +155,28 @@ export async function loadPublicDriveVault(driveFileId: string): Promise<VaultDa
   }
   const uid = typeof raw.ownerId === 'string' && raw.ownerId ? raw.ownerId : 'shared_owner';
   const displayName = raw.profile?.displayName || 'Shared Vault Owner';
-  return normalizeVaultState(raw, uid, displayName);
+  const state = normalizeVaultState(raw, uid, displayName);
+  const today = getTodayDateString();
+  return {
+    ...state,
+    profile: {
+      ownerId: uid,
+      displayName,
+      xp: 0,
+      level: 1,
+      streakCount: 0,
+      lastActiveDate: today,
+      dailyQuestDate: today,
+      completedQuestIds: [],
+      dailyXpEarned: 0,
+      activeTheme: 'arcade',
+      bestSnakeScore: 0,
+      bestMemoryMoves: 0,
+      starterPackLoaded: true,
+    },
+    notes: state.notes.map((n) => ({ ...n, mastery: 0, lastReviewedAt: '' })),
+    mcqDecks: state.mcqDecks.map((d) => ({ ...d, lastPracticeScore: -1, lastPracticeTotal: 0 })),
+  };
 }
 
 export async function loadPublicDriveMcqQuestions(driveFileId: string): Promise<McqQuestion[]> {
