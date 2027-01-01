@@ -29,6 +29,7 @@ interface McqStudioViewProps {
   onDeleteDeck: (deckId: string) => Promise<void>;
   onToast: (msg: string) => void;
   jumpTarget?: { deckId: string; questionIdx?: number; nonce: number } | null;
+  readOnly?: boolean;
 }
 
 export function McqStudioView({
@@ -39,6 +40,7 @@ export function McqStudioView({
   onDeleteDeck,
   onToast,
   jumpTarget,
+  readOnly = false,
 }: McqStudioViewProps) {
   const [stage, setStage] = useState<'library' | 'convert' | 'deck'>('library');
   const [convertMode, setConvertMode] = useState<'file' | 'json'>('file');
@@ -115,7 +117,7 @@ export function McqStudioView({
     }
   };
 
-  if (stage === 'convert') {
+  if (!readOnly && stage === 'convert') {
     return (
       <McqConverterPanel
         initialMode={convertMode}
@@ -139,6 +141,7 @@ export function McqStudioView({
         initialQuestions={activeQuestions}
         initialMode={activeMode}
         initialQuestionIdx={activeQuestionIdx}
+        readOnly={readOnly}
         onBack={() => setStage('library')}
         onToast={onToast}
         onSaveQuestions={async (updated) => {
@@ -174,39 +177,43 @@ export function McqStudioView({
             MCQ Studio
           </h2>
           <p className="text-xs sm:text-sm" style={{ color: 'var(--text-muted)' }}>
-            {decks.length} deck{decks.length === 1 ? '' : 's'} · {totalMcqs} questions saved — convert PDF/Word banks into JSON for Read & Practice drills.
+            {readOnly
+              ? `${decks.length} deck${decks.length === 1 ? '' : 's'} · ${totalMcqs} questions available — open Practice or Read mode.`
+              : `${decks.length} deck${decks.length === 1 ? '' : 's'} · ${totalMcqs} questions saved — convert PDF/Word banks into JSON for Read & Practice drills.`}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              triggerTemplateDownload();
-              onToast('Downloaded mcq-template.json');
-            }}
-            className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm"
-          >
-            <Download className="w-4 h-4" />
-            JSON Template
-          </button>
-          <button
-            type="button"
-            onClick={() => { setConvertMode('json'); setStage('convert'); }}
-            className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm"
-          >
-            <FileJson className="w-4 h-4" />
-            Import JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => { setConvertMode('file'); setStage('convert'); }}
-            className="comic-btn comic-btn-primary px-4 py-2 text-xs sm:text-sm"
-          >
-            <FileUp className="w-4 h-4" />
-            Convert PDF / Word
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerTemplateDownload();
+                onToast('Downloaded mcq-template.json');
+              }}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm"
+            >
+              <Download className="w-4 h-4" />
+              JSON Template
+            </button>
+            <button
+              type="button"
+              onClick={() => { setConvertMode('json'); setStage('convert'); }}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm"
+            >
+              <FileJson className="w-4 h-4" />
+              Import JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => { setConvertMode('file'); setStage('convert'); }}
+              className="comic-btn comic-btn-primary px-4 py-2 text-xs sm:text-sm"
+            >
+              <FileUp className="w-4 h-4" />
+              Convert PDF / Word
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filters & Search */}
@@ -238,40 +245,44 @@ export function McqStudioView({
         <section className="comic-panel p-8 sm:p-10 text-center space-y-4">
           <FileJson className="w-10 h-10 mx-auto" style={{ color: 'var(--accent-primary)' }} />
           <div className="space-y-1.5 max-w-md mx-auto">
-            <h3 className="font-display text-2xl font-bold">No MCQ Decks Yet</h3>
+            <h3 className="font-display text-2xl font-bold">{readOnly ? 'No MCQ Decks Shared Yet' : 'No MCQ Decks Yet'}</h3>
             <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Upload a 100, 200, or 300+ MCQ PDF or Word (.docx) document. We’ll convert it to clean downloadable JSON and open it for blind Practice or quick Read revision.
+              {readOnly
+                ? 'The vault owner has not uploaded any MCQ decks yet.'
+                : 'Upload a 100, 200, or 300+ MCQ PDF or Word (.docx) document. We’ll convert it to clean downloadable JSON and open it for blind Practice or quick Read revision.'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => { setConvertMode('file'); setStage('convert'); }}
-              className="comic-btn comic-btn-primary px-5 py-2.5 text-sm"
-            >
-              <FileUp className="w-4 h-4" />
-              Convert PDF / Word
-            </button>
-            <button
-              type="button"
-              onClick={() => { setConvertMode('json'); setStage('convert'); }}
-              className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
-            >
-              <FileJson className="w-4 h-4" />
-              Import JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerTemplateDownload();
-                onToast('Downloaded mcq-template.json');
-              }}
-              className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
-            >
-              <Download className="w-4 h-4" />
-              JSON Template
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => { setConvertMode('file'); setStage('convert'); }}
+                className="comic-btn comic-btn-primary px-5 py-2.5 text-sm"
+              >
+                <FileUp className="w-4 h-4" />
+                Convert PDF / Word
+              </button>
+              <button
+                type="button"
+                onClick={() => { setConvertMode('json'); setStage('convert'); }}
+                className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
+              >
+                <FileJson className="w-4 h-4" />
+                Import JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerTemplateDownload();
+                  onToast('Downloaded mcq-template.json');
+                }}
+                className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
+              >
+                <Download className="w-4 h-4" />
+                JSON Template
+              </button>
+            </div>
+          )}
         </section>
       ) : filteredDecks.length === 0 ? (
         <div className="comic-panel p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
@@ -291,28 +302,30 @@ export function McqStudioView({
                     <span className="truncate">
                       {deck.subject || 'General'} · <span className="font-mono tabular-nums">{deck.totalCount} MCQs</span>
                     </span>
-                    {confirmingDelete ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmDeleteId(null);
-                          void onDeleteDeck(deck.id);
-                        }}
-                        className="text-xs font-bold shrink-0 cursor-pointer hover:underline"
-                        style={{ color: 'var(--accent-danger)' }}
-                      >
-                        Confirm
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(deck.id)}
-                        aria-label={`Delete ${deck.title}`}
-                        className="p-0.5 hover:opacity-75 cursor-pointer shrink-0"
-                        style={{ color: 'var(--accent-danger)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    {!readOnly && (
+                      confirmingDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            void onDeleteDeck(deck.id);
+                          }}
+                          className="text-xs font-bold shrink-0 cursor-pointer hover:underline"
+                          style={{ color: 'var(--accent-danger)' }}
+                        >
+                          Confirm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(deck.id)}
+                          aria-label={`Delete ${deck.title}`}
+                          className="p-0.5 hover:opacity-75 cursor-pointer shrink-0"
+                          style={{ color: 'var(--accent-danger)' }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
                     )}
                   </div>
 

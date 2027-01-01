@@ -40,6 +40,7 @@ interface LabsViewProps {
   onDelete: (id: string) => Promise<void>;
   onToast: (msg: string) => void;
   focusLabId?: string | null;
+  readOnly?: boolean;
 }
 
 const CLARIFY_CHIPS = [
@@ -82,7 +83,7 @@ async function requestLabClarification(payload: {
   return answer;
 }
 
-export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsViewProps) {
+export function LabsView({ labs, onSave, onDelete, onToast, focusLabId, readOnly = false }: LabsViewProps) {
   const [search, setSearch] = useState('');
   const [langFilter, setLangFilter] = useState<'All' | LabLanguage>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | LabStatus>('All');
@@ -315,31 +316,33 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
           placeholder="Search labs, subjects, or #tags..."
           className="flex-1 min-w-[220px] max-w-sm"
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".c,.cpp,.cc,.h,.hpp,.java,.py,.js,.jsx,.ts,.tsx,.sql,.html,.css,.txt"
-            className="hidden"
-            onChange={(e) => {
-              void handleImportCodeFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import Code
-          </button>
-          <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
-            <Plus className="w-4 h-4" />
-            New Lab
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".c,.cpp,.cc,.h,.hpp,.java,.py,.js,.jsx,.ts,.tsx,.sql,.html,.css,.txt"
+              className="hidden"
+              onChange={(e) => {
+                void handleImportCodeFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import Code
+            </button>
+            <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
+              <Plus className="w-4 h-4" />
+              New Lab
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filters */}
@@ -373,12 +376,14 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
             <div className="comic-panel p-6 text-center space-y-2">
               <p className="font-display text-lg font-bold">No Labs Matched</p>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Import `.c`, `.cpp`, `.java`, `.py`, or `.js` files anytime or add a snippet manually.
+                {readOnly
+                  ? 'No shared lab programs match your current filters.'
+                  : 'Import `.c`, `.cpp`, `.java`, `.py`, or `.js` files anytime or add a snippet manually.'}
               </p>
             </div>
           ) : (
             filtered.map((lab) => {
-              const selected = !editing && activeLab?.id === lab.id;
+              const selected = (readOnly || !editing) && activeLab?.id === lab.id;
               return (
                 <button
                   key={lab.id}
@@ -423,7 +428,7 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
 
         {/* Right Built-In Editor & Clarifier */}
         <section className="lg:col-span-8">
-          {editing ? (
+          {!readOnly && editing ? (
             <form onSubmit={handleSave} className="comic-panel p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-2xl font-bold">{draftId ? 'Edit Lab Details' : 'New Lab Program'}</h3>
@@ -485,24 +490,26 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
                     </p>
                     <h3 className="font-display text-2xl font-bold leading-tight">{activeLab.title}</h3>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(activeLab)}
-                      className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
-                    >
-                      Details
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onDelete(activeLab.id)}
-                      aria-label="Delete lab"
-                      className="comic-btn comic-btn-secondary w-8 h-8 p-0"
-                      style={{ color: 'var(--accent-danger)' }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {!readOnly && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(activeLab)}
+                        className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
+                      >
+                        Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onDelete(activeLab.id)}
+                        aria-label="Delete lab"
+                        className="comic-btn comic-btn-secondary w-8 h-8 p-0"
+                        style={{ color: 'var(--accent-danger)' }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {activeLab.tags.length > 0 && (
                   <div className="flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--accent-primary)' }}>
@@ -520,12 +527,14 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
                   onSave={() => void handleSaveInlineCode()}
                   saving={savingInline}
                   isDirty={isInlineDirty}
-                  onSelectionChange={setSelectionInfo}
+                  onSelectionChange={readOnly ? undefined : setSelectionInfo}
                   onToast={onToast}
                   minHeightClass="min-h-[300px]"
+                  readOnly={readOnly}
                 />
 
                 {/* Inline Code Clarification Panel */}
+                {!readOnly && (
                 <div
                   className="p-4 rounded-xl border-2 space-y-3"
                   style={{ borderColor: 'var(--ink)', backgroundColor: 'var(--bg-surface)' }}
@@ -642,6 +651,7 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
                     </div>
                   )}
                 </div>
+                )}
               </div>
 
               {activeLab.notes && (
@@ -655,14 +665,18 @@ export function LabsView({ labs, onSave, onDelete, onToast, focusLabId }: LabsVi
             </div>
           ) : (
             <div className="comic-panel p-10 text-center space-y-3">
-              <h3 className="font-display text-2xl font-bold">Lab Vault Ready</h3>
+              <h3 className="font-display text-2xl font-bold">{readOnly ? 'No Lab Programs Shared' : 'Lab Vault Ready'}</h3>
               <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-                Write, format, and clarify lab programs right inside the built-in code editor, tag experiments, add voice-dictated viva notes, or import source files.
+                {readOnly
+                  ? 'The vault owner has not added any lab programs yet.'
+                  : 'Write, format, and clarify lab programs right inside the built-in code editor, tag experiments, add voice-dictated viva notes, or import source files.'}
               </p>
-              <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
-                <Plus className="w-4 h-4" />
-                Add First Lab
-              </button>
+              {!readOnly && (
+                <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
+                  <Plus className="w-4 h-4" />
+                  Add First Lab
+                </button>
+              )}
             </div>
           )}
         </section>

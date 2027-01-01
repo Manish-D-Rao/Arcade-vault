@@ -38,6 +38,7 @@ interface McqPracticeDeckProps {
   }) => Promise<void>;
   onSavePracticeScore: (score: number, total: number) => Promise<void>;
   onToast: (msg: string) => void;
+  readOnly?: boolean;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -52,8 +53,11 @@ export function McqPracticeDeck({
   onSaveQuestions,
   onSavePracticeScore,
   onToast,
+  readOnly = false,
 }: McqPracticeDeckProps) {
-  const [mode, setMode] = useState<McqActiveMode>(initialMode);
+  const [mode, setMode] = useState<McqActiveMode>(() =>
+    readOnly && initialMode === 'json' ? 'read' : initialMode
+  );
   const [questions, setQuestions] = useState<McqQuestion[]>(initialQuestions);
   const [deckTitle, setDeckTitle] = useState(deck.title);
   const [deckSubject, setDeckSubject] = useState(deck.subject);
@@ -93,12 +97,12 @@ export function McqPracticeDeck({
   }, [deck.id, deck.title, deck.subject, initialQuestions]);
 
   useEffect(() => {
-    setMode(initialMode);
+    setMode(readOnly && initialMode === 'json' ? 'read' : initialMode);
     const clamped = Math.max(0, Math.min(Math.max(0, initialQuestions.length - 1), initialQuestionIdx));
     setCurrentIdx(clamped);
     setReadPage(Math.floor(clamped / READ_PAGE_SIZE));
     setExplainError(null);
-  }, [deck.id, initialMode, initialQuestionIdx, initialQuestions.length]);
+  }, [deck.id, initialMode, initialQuestionIdx, initialQuestions.length, readOnly]);
 
   // Stop speech when leaving or switching tabs
   useEffect(() => {
@@ -135,6 +139,7 @@ export function McqPracticeDeck({
 
   // Save final practice score once every question has been solved
   useEffect(() => {
+    if (readOnly) return;
     if (questions.length > 0 && stats.solvedCount === questions.length && !scoreSavedRef.current) {
       scoreSavedRef.current = true;
       const gradable = questions.filter((q) => q.answerIndex !== null).length;
@@ -142,7 +147,7 @@ export function McqPracticeDeck({
         void onSavePracticeScore(stats.firstTryCorrect, gradable);
       }
     }
-  }, [stats.solvedCount, stats.firstTryCorrect, questions, onSavePracticeScore]);
+  }, [stats.solvedCount, stats.firstTryCorrect, questions, onSavePracticeScore, readOnly]);
 
   const handleSelectOption = (optionIdx: number) => {
     if (!currentQuestion || solved[currentIdx]) return;
@@ -221,6 +226,7 @@ export function McqPracticeDeck({
   };
 
   const handleGenerateExplanation = async (qIdx: number, wrongIdx?: number | null) => {
+    if (readOnly) return;
     const target = questions[qIdx];
     if (!target || target.answerIndex === null) return;
     setExplainingIdx(qIdx);
@@ -249,6 +255,7 @@ export function McqPracticeDeck({
   };
 
   const handleSaveJsonEdits = async () => {
+    if (readOnly) return;
     const validated = parseAndValidateMcqJson(jsonText, deckTitle, deckSubject);
     if (!validated.ok) {
       setJsonError(validated.error);
@@ -348,19 +355,23 @@ export function McqPracticeDeck({
               Practice
             </button>
           </div>
-          <span className="hidden sm:inline h-5 w-px mx-0.5" style={{ backgroundColor: 'var(--border-color)' }} />
-          <button
-            type="button"
-            onClick={() => {
-              setJsonText(JSON.stringify(exportPayload, null, 2));
-              setJsonError(null);
-              setMode('json');
-            }}
-            className={`comic-btn px-3 py-1.5 text-xs ${mode === 'json' ? 'comic-btn-primary' : 'comic-btn-secondary'}`}
-          >
-            <FileJson className="w-3.5 h-3.5" />
-            JSON
-          </button>
+          {!readOnly && (
+            <>
+              <span className="hidden sm:inline h-5 w-px mx-0.5" style={{ backgroundColor: 'var(--border-color)' }} />
+              <button
+                type="button"
+                onClick={() => {
+                  setJsonText(JSON.stringify(exportPayload, null, 2));
+                  setJsonError(null);
+                  setMode('json');
+                }}
+                className={`comic-btn px-3 py-1.5 text-xs ${mode === 'json' ? 'comic-btn-primary' : 'comic-btn-secondary'}`}
+              >
+                <FileJson className="w-3.5 h-3.5" />
+                JSON
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => triggerJsonDownload(exportPayload)}
@@ -515,7 +526,7 @@ export function McqPracticeDeck({
                       ? 'Correct on your first try! This answer is now fixed.'
                       : `Correct! Fixed after ${currentWrongs.length} wrong ${currentWrongs.length === 1 ? 'try' : 'tries'}.`}
                   </p>
-                  {!currentQuestion.explanation && (
+                  {!readOnly && !currentQuestion.explanation && (
                     <button
                       type="button"
                       disabled={explainingIdx === currentIdx}
@@ -554,7 +565,9 @@ export function McqPracticeDeck({
 
             {isSolved && currentQuestion.answerIndex === null && (
               <p className="text-xs font-semibold" style={{ color: 'var(--accent-warn)' }}>
-                This question has no answer key set yet. You can add its answer in the JSON tab.
+                {readOnly
+                  ? 'No answer key was set for this question.'
+                  : 'This question has no answer key set yet. You can add its answer in the JSON tab.'}
               </p>
             )}
           </section>
@@ -681,7 +694,9 @@ export function McqPracticeDeck({
 
                 {q.answerIndex === null && (
                   <p className="text-xs font-semibold" style={{ color: 'var(--accent-warn)' }}>
-                    No answer key in source file (edit in the JSON tab to add one).
+                    {readOnly
+                      ? 'No answer key in source file.'
+                      : 'No answer key in source file (edit in the JSON tab to add one).'}
                   </p>
                 )}
 
@@ -690,7 +705,7 @@ export function McqPracticeDeck({
                     <span className="font-semibold" style={{ color: 'var(--text-main)' }}>Explanation: </span>
                     {q.explanation}
                   </p>
-                ) : q.answerIndex !== null ? (
+                ) : !readOnly && q.answerIndex !== null ? (
                   <div className="pt-1 flex items-center justify-between gap-2">
                     <span className="text-xs" style={{ color: 'var(--text-muted)' }}>No explanation saved yet.</span>
                     <button
@@ -716,7 +731,7 @@ export function McqPracticeDeck({
       )}
 
       {/* ---------- JSON VIEW (Inspect / Download / Replace / Edit) ---------- */}
-      {mode === 'json' && (
+      {!readOnly && mode === 'json' && (
         <section className="comic-panel p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs sm:text-sm" style={{ color: 'var(--text-muted)' }}>

@@ -28,6 +28,7 @@ interface BuiltInCodeEditorProps {
   onToast?: (msg: string) => void;
   minHeightClass?: string;
   placeholder?: string;
+  readOnly?: boolean;
 }
 
 const AUTO_PAIRS: Record<string, string> = {
@@ -68,6 +69,7 @@ export function BuiltInCodeEditor({
   onToast,
   minHeightClass = 'min-h-[300px]',
   placeholder = '// Write or paste your lab program here...',
+  readOnly = false,
 }: BuiltInCodeEditorProps) {
   const [showLineNumbers, setShowLineNumbers] = useState(true);
   const [wordWrap, setWordWrap] = useState(false);
@@ -117,6 +119,7 @@ export function BuiltInCodeEditor({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (readOnly) return;
     const el = e.currentTarget;
     const start = el.selectionStart ?? 0;
     const end = el.selectionEnd ?? 0;
@@ -409,7 +412,7 @@ export function BuiltInCodeEditor({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {undoCode !== null && (
+          {!readOnly && undoCode !== null && (
             <button
               type="button"
               onClick={() => {
@@ -422,14 +425,16 @@ export function BuiltInCodeEditor({
               Undo
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleFormat}
-            className="comic-btn comic-btn-secondary px-2.5 py-1 text-[11px]"
-          >
-            <Wand2 className="w-3 h-3" />
-            Format
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleFormat}
+              className="comic-btn comic-btn-secondary px-2.5 py-1 text-[11px]"
+            >
+              <Wand2 className="w-3 h-3" />
+              Format
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleCopy()}
@@ -438,7 +443,7 @@ export function BuiltInCodeEditor({
             {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
             {copied ? 'Copied' : 'Copy'}
           </button>
-          {onSave && (
+          {!readOnly && onSave && (
             <button
               type="button"
               disabled={saving || !isDirty}
@@ -475,7 +480,9 @@ export function BuiltInCodeEditor({
         <textarea
           ref={textareaRef}
           value={value}
+          readOnly={readOnly}
           onChange={(e) => {
+            if (readOnly) return;
             onChange(e.target.value.slice(0, MAX_LEN.code));
             syncCursorAndSelection(e.currentTarget);
           }}
@@ -510,7 +517,9 @@ export function BuiltInCodeEditor({
           Ln {cursor.line}, Col {cursor.col} · {lineCount} line{lineCount === 1 ? '' : 's'}
         </span>
         <span className="hidden sm:inline">
-          Auto-pairs · Tab indent · Ctrl+/ comment · Alt+↑↓ move{onSave ? ' · Ctrl+S save' : ''}
+          {readOnly
+            ? 'Read-only code view'
+            : `Auto-pairs · Tab indent · Ctrl+/ comment · Alt+↑↓ move${onSave ? ' · Ctrl+S save' : ''}`}
         </span>
       </div>
     </div>

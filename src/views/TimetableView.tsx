@@ -33,6 +33,7 @@ interface TimetableViewProps {
   }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onImportSem6: (batch: LabBatch) => Promise<void>;
+  readOnly?: boolean;
 }
 
 const CELL_ACCENT: Record<Sem6GridCell['kind'], string> = {
@@ -44,7 +45,7 @@ const CELL_ACCENT: Record<Sem6GridCell['kind'], string> = {
   Free: 'var(--text-muted)',
 };
 
-export function TimetableView({ entries, onSave, onDelete }: TimetableViewProps) {
+export function TimetableView({ entries, onSave, onDelete, readOnly = false }: TimetableViewProps) {
   const todayDay = useMemo(() => getTodayDayOfWeek(), []);
   const [batch, setBatch] = useState<LabBatch>(SEM6_META.defaultBatch);
   const [hoveredCell, setHoveredCell] = useState<Sem6GridCell | null>(null);
@@ -133,10 +134,12 @@ export function TimetableView({ entries, onSave, onDelete }: TimetableViewProps)
               {b === 'Both' ? 'All Batches' : `Batch ${b}`}
             </button>
           ))}
-          <button type="button" onClick={startNew} className="comic-btn comic-btn-primary px-3.5 py-1.5 text-xs">
-            <Plus className="w-3.5 h-3.5" />
-            Add Study Block
-          </button>
+          {!readOnly && (
+            <button type="button" onClick={startNew} className="comic-btn comic-btn-primary px-3.5 py-1.5 text-xs">
+              <Plus className="w-3.5 h-3.5" />
+              Add Study Block
+            </button>
+          )}
         </div>
       </div>
 
@@ -296,7 +299,7 @@ export function TimetableView({ entries, onSave, onDelete }: TimetableViewProps)
       </section>
 
       {/* Inline Custom Study Block Editor */}
-      {formOpen && (
+      {!readOnly && formOpen && (
         <form onSubmit={handleSubmit} className="comic-panel p-5 space-y-4">
           <h3 className="font-display text-xl font-bold">{editingId ? 'Edit Study Block' : 'Add Personal Study Block'}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -336,14 +339,16 @@ export function TimetableView({ entries, onSave, onDelete }: TimetableViewProps)
                     {slot.day} · {slot.startTime}–{slot.endTime} · {slot.kind} {slot.room ? `· ${slot.room}` : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button type="button" onClick={() => startEdit(slot)} aria-label={`Edit ${slot.subject}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button type="button" onClick={() => void onDelete(slot.id)} aria-label={`Delete ${slot.subject}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button type="button" onClick={() => startEdit(slot)} aria-label={`Edit ${slot.subject}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => void onDelete(slot.id)} aria-label={`Delete ${slot.subject}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -385,6 +385,7 @@ export interface McqDeckMeta {
   answeredCount: number;
   lastPracticeScore: number;
   lastPracticeTotal: number;
+  driveFileId?: string;
 }
 
 export interface McqDeckJson {

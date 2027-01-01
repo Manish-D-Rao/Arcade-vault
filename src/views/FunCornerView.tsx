@@ -22,6 +22,7 @@ interface FunCornerViewProps {
   onDeleteItem: (item: FunItem) => Promise<void>;
   onSnakeScore: (score: number) => void;
   onMemoryComplete: (moves: number) => void;
+  readOnly?: boolean;
 }
 
 function LocalMemeImage({ storageKey, alt }: { storageKey: string; alt: string }) {
@@ -66,6 +67,7 @@ export function FunCornerView({
   onDeleteItem,
   onSnakeScore,
   onMemoryComplete,
+  readOnly = false,
 }: FunCornerViewProps) {
   const [activeGame, setActiveGame] = useState<'snake' | 'memory'>('snake');
   const [formOpen, setFormOpen] = useState(false);
@@ -162,30 +164,32 @@ export function FunCornerView({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-display text-2xl font-bold">Memes, Playlists & Links</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={imgRef}
-              type="file"
-              multiple
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                void handleUploadMeme(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            <button type="button" onClick={() => imgRef.current?.click()} className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs">
-              <ImagePlus className="w-3.5 h-3.5" />
-              Upload Meme Image
-            </button>
-            <button type="button" onClick={() => setFormOpen((o) => !o)} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
-              <Plus className="w-4 h-4" />
-              Add Stash Item
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={imgRef}
+                type="file"
+                multiple
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  void handleUploadMeme(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button type="button" onClick={() => imgRef.current?.click()} className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs">
+                <ImagePlus className="w-3.5 h-3.5" />
+                Upload Meme Image
+              </button>
+              <button type="button" onClick={() => setFormOpen((o) => !o)} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
+                <Plus className="w-4 h-4" />
+                Add Stash Item
+              </button>
+            </div>
+          )}
         </div>
 
-        {formOpen && (
+        {!readOnly && formOpen && (
           <form onSubmit={handleSubmit} className="comic-panel p-5 space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <VoiceInput value={title} onChange={setTitle} placeholder="Title" maxLength={MAX_LEN.title} className="sm:col-span-2" />
@@ -208,7 +212,9 @@ export function FunCornerView({
 
         {items.length === 0 ? (
           <div className="comic-panel p-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
-            Stash funny screenshots, study playlists, comic links, and campus memories here anytime.
+            {readOnly
+              ? 'No memes, playlists, or links shared yet.'
+              : 'Stash funny screenshots, study playlists, comic links, and campus memories here anytime.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -217,15 +223,17 @@ export function FunCornerView({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
                     <span>{item.kind} · {item.tag}</span>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteItem(item)}
-                      aria-label={`Delete ${item.title}`}
-                      className="p-1 hover:opacity-75 cursor-pointer"
-                      style={{ color: 'var(--accent-danger)' }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteItem(item)}
+                        aria-label={`Delete ${item.title}`}
+                        className="p-1 hover:opacity-75 cursor-pointer"
+                        style={{ color: 'var(--accent-danger)' }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <h4 className="font-display text-lg font-bold leading-snug">{item.title}</h4>
                   {item.storageKey && <LocalMemeImage storageKey={item.storageKey} alt={item.title} />}

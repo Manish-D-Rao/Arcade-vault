@@ -1,3 +1,4 @@
+import { getApiUrl } from './apiConfig';
 import { doc, getDoc } from 'firebase/firestore';
 import { loadAllInventory as loadLegacyFirestoreInventory, loadMcqDeckQuestions as loadLegacyMcqQuestions } from './db';
 import { connectGoogleDrive, db, getDriveAccessToken } from './firebase';
@@ -107,6 +108,59 @@ export function resetDriveVaultCache(): void {
   cachedUid = '';
   cachedVaultFileId = null;
   cachedVaultState = null;
+}
+
+export function getVaultDriveFileId(): string | null {
+  return cachedVaultFileId;
+}
+
+export async function ensureVaultDriveFileId(uid: string): Promise<string | null> {
+  if (cachedVaultFileId) return cachedVaultFileId;
+  const token = getDriveAccessToken();
+  if (!token) return null;
+  const found = await findDriveFileInVaultFolder(token, VAULT_DB_FILE_NAME);
+  if (found) {
+    cachedVaultFileId = found;
+    return found;
+  }
+  const loaded = await loadDriveVault(uid, 'Player One', token);
+  void loaded;
+  return cachedVaultFileId;
+}
+
+async function fetchPublicDrivePayload<T>(driveFileId: string): Promise<T> {
+  const res = await fetch(getApiUrl(`/api/drive/public/${encodeURIComponent(driveFileId)}`), {
+    cache: 'no-store',
+  });
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Could not load shared Drive vault (HTTP ${res.status}).`;
+    throw new Error(errMsg);
+  }
+  return data as T;
+}
+
+export async function loadPublicDriveVault(driveFileId: string): Promise<VaultDatabaseState> {
+  const raw = await fetchPublicDrivePayload<Partial<VaultDatabaseState>>(driveFileId);
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Shared Drive vault returned empty data.');
+  }
+  const uid = typeof raw.ownerId === 'string' && raw.ownerId ? raw.ownerId : 'shared_owner';
+  const displayName = raw.profile?.displayName || 'Shared Vault Owner';
+  return normalizeVaultState(raw, uid, displayName);
+}
+
+export async function loadPublicDriveMcqQuestions(driveFileId: string): Promise<McqQuestion[]> {
+  const raw = await fetchPublicDrivePayload<unknown>(driveFileId);
+  return Array.isArray(raw) ? (raw as McqQuestion[]) : [];
 }
 
 async function requireToken(): Promise<string> {
@@ -248,7 +302,7 @@ async function tryOneTimeLegacyFirestoreRead(
       try {
         const qs = await loadLegacyMcqQuestions(uid, deck.id);
         if (qs.length > 0) {
-          await writeDriveJsonFile(accessToken, mcqDeckFileName(deck.id), null, qs);
+          deck.driveFileId = await writeDriveJsonFile(accessToken, mcqDeckFileName(deck.id), null, qs);
         }
       } catch {
         // skip if unreadable
@@ -750,7 +804,7 @@ export async function driveSaveMcqDeck(
   const id = input.id && isValidId(input.id) ? input.id : makeDocId('mcq');
   const boundedQuestions = input.questions.slice(0, MAX_LEN.mcqMaxQuestions);
   const existingPayloadId = await findDriveFileInVaultFolder(token, mcqDeckFileName(id));
-  await writeDriveJsonFile(token, mcqDeckFileName(id), existingPayloadId, boundedQuestions);
+  const savedPayloadId = await writeDriveJsonFile(token, mcqDeckFileName(id), existingPayloadId, boundedQuestions);
 
   const answeredCount = boundedQuestions.filter((q) => q.answerIndex !== null).length;
   const metaClean: McqDeckMeta = {
@@ -763,6 +817,7 @@ export async function driveSaveMcqDeck(
     answeredCount,
     lastPracticeScore: input.lastPracticeScore ?? -1,
     lastPracticeTotal: input.lastPracticeTotal ?? 0,
+    driveFileId: savedPayloadId,
   };
 
   await enqueueVaultMutation(uid, (draft) => {

@@ -9,6 +9,7 @@ interface FlashcardQuizModalProps {
   onClose: () => void;
   onCardMastered: (card: NoteItem) => void;
   onDeckComplete: () => void;
+  readOnly?: boolean;
 }
 
 export function FlashcardQuizModal({
@@ -17,6 +18,7 @@ export function FlashcardQuizModal({
   onClose,
   onCardMastered,
   onDeckComplete,
+  readOnly = false,
 }: FlashcardQuizModalProps) {
   const [queue, setQueue] = useState<NoteItem[]>([]);
   const [flipped, setFlipped] = useState(false);
@@ -48,12 +50,12 @@ export function FlashcardQuizModal({
   const handleGotIt = () => {
     if (!current) return;
     sfx.coin();
-    onCardMastered(current);
+    if (!readOnly) onCardMastered(current);
     const nextQueue = queue.slice(1);
     setQueue(nextQueue);
     setFlipped(false);
     setDoneCount((c) => c + 1);
-    if (nextQueue.length === 0) {
+    if (nextQueue.length === 0 && !readOnly) {
       onDeckComplete();
     }
   };
@@ -99,7 +101,9 @@ export function FlashcardQuizModal({
             </h3>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               {totalCount === 0
-                ? 'Open any note and enable Flashcard Mode to add a question and answer.'
+                ? readOnly
+                  ? 'No flashcards have been added to this shared vault yet.'
+                  : 'Open any note and enable Flashcard Mode to add a question and answer.'
                 : 'Nice work! You reviewed every card in this shuffle.'}
             </p>
             <div className="flex items-center justify-center gap-3">
@@ -139,7 +143,7 @@ export function FlashcardQuizModal({
             >
               <div className="flex items-center justify-between text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                 <span>{current.subject || 'General Note'} · {flipped ? 'Answer' : 'Question'}</span>
-                <span className="font-mono tabular-nums">Mastery {current.mastery}/3</span>
+                {!readOnly && <span className="font-mono tabular-nums">Mastery {current.mastery}/3</span>}
               </div>
               <p className="text-lg font-semibold leading-relaxed">
                 {flipped
@@ -166,7 +170,7 @@ export function FlashcardQuizModal({
                 className="comic-btn comic-btn-primary flex-1 py-2.5 text-sm"
               >
                 <Check className="w-4 h-4" />
-                Got It (+10 XP)
+                {readOnly ? 'Got It' : 'Got It (+10 XP)'}
               </button>
             </div>
           </>

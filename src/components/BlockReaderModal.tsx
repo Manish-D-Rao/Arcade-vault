@@ -9,9 +9,10 @@ interface BlockReaderModalProps {
   onClose: () => void;
   onMarkReviewed: (item: ReaderItem) => void;
   autoListen?: boolean;
+  readOnly?: boolean;
 }
 
-export function BlockReaderModal({ item, onClose, onMarkReviewed, autoListen = false }: BlockReaderModalProps) {
+export function BlockReaderModal({ item, onClose, onMarkReviewed, autoListen = false, readOnly = false }: BlockReaderModalProps) {
   const tts = useReadAloud();
   const blocks = useMemo(() => (item ? parseReaderBlocks(item.text) : []), [item]);
   const readTime = useMemo(() => (item ? estimateReadTimeLabel(item.text) : ''), [item]);
@@ -259,18 +260,31 @@ export function BlockReaderModal({ item, onClose, onMarkReviewed, autoListen = f
             )}
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onMarkReviewed(item);
-                tts.stop();
-                onClose();
-              }}
-              className="comic-btn comic-btn-primary px-4 py-2 text-xs"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Mark Read (+15 XP)
-            </button>
+            {readOnly ? (
+              <button
+                type="button"
+                onClick={() => {
+                  tts.stop();
+                  onClose();
+                }}
+                className="comic-btn comic-btn-primary px-4 py-2 text-xs"
+              >
+                Done Reading
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onMarkReviewed(item);
+                  tts.stop();
+                  onClose();
+                }}
+                className="comic-btn comic-btn-primary px-4 py-2 text-xs"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Mark Read (+15 XP)
+              </button>
+            )}
           </div>
         </div>
       </div>

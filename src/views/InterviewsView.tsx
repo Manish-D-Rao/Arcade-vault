@@ -30,9 +30,10 @@ interface InterviewsViewProps {
   }) => Promise<InterviewItem>;
   onDelete: (id: string) => Promise<void>;
   onOpenReader: (item: ReaderItem, autoListen?: boolean) => void;
+  readOnly?: boolean;
 }
 
-export function InterviewsView({ items, onSave, onDelete, onOpenReader }: InterviewsViewProps) {
+export function InterviewsView({ items, onSave, onDelete, onOpenReader, readOnly = false }: InterviewsViewProps) {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'All' | InterviewCategory>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | InterviewStatus>('All');
@@ -127,10 +128,12 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader }: Interv
           placeholder="Search DSA, OS, HR topics..."
           className="flex-1 min-w-[220px] max-w-sm"
         />
-        <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
-          <Plus className="w-4 h-4" />
-          Add Topic
-        </button>
+        {!readOnly && (
+          <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
+            <Plus className="w-4 h-4" />
+            Add Topic
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +153,7 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader }: Interv
         </select>
       </div>
 
-      {formOpen && (
+      {!readOnly && formOpen && (
         <form onSubmit={handleSubmit} className="comic-panel p-5 space-y-4">
           <h3 className="font-display text-2xl font-bold">{editingId ? 'Edit Interview Topic' : 'Add Interview Topic'}</h3>
           <VoiceInput value={title} onChange={setTitle} placeholder="Problem or question title" maxLength={MAX_LEN.interviewTitle} />
@@ -180,16 +183,20 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader }: Interv
         </form>
       )}
 
-      {filtered.length === 0 && !formOpen ? (
+      {filtered.length === 0 && (readOnly || !formOpen) ? (
         <div className="comic-panel p-10 text-center space-y-3">
-          <h3 className="font-display text-2xl font-bold">Interview Deck Is Clear</h3>
+          <h3 className="font-display text-2xl font-bold">{readOnly ? 'No Interview Topics Shared' : 'Interview Deck Is Clear'}</h3>
           <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-            Log DSA patterns, OS/DBMS concepts, HR stories, and project talking points so you can skim or listen before interviews.
+            {readOnly
+              ? 'No shared interview prep topics match your current filter.'
+              : 'Log DSA patterns, OS/DBMS concepts, HR stories, and project talking points so you can skim or listen before interviews.'}
           </p>
-          <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
-            <Plus className="w-4 h-4" />
-            Add First Topic
-          </button>
+          {!readOnly && (
+            <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
+              <Plus className="w-4 h-4" />
+              Add First Topic
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -231,14 +238,16 @@ export function InterviewsView({ items, onSave, onDelete, onOpenReader }: Interv
                     </a>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => openEdit(item)} aria-label={`Edit ${item.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button type="button" onClick={() => void onDelete(item.id)} aria-label={`Delete ${item.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => openEdit(item)} aria-label={`Edit ${item.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => void onDelete(item.id)} aria-label={`Delete ${item.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </article>
           ))}

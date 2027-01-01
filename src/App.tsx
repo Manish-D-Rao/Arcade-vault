@@ -10,6 +10,7 @@ import {
   Briefcase,
   Calendar,
   Code2,
+  Eye,
   Flame,
   FolderOpen,
   Gamepad2,
@@ -37,6 +38,7 @@ import { formatCodeSnippet } from './lib/codeFormatter';
 import type { LabBatch } from './data/sem6Data';
 import {
   loadAllInventory as loadLegacyAllInventory,
+  loadMcqDeckQuestions as loadLegacyMcqQuestions,
 } from './lib/db';
 import {
   driveDeleteFileFolder,
@@ -63,7 +65,11 @@ import {
   driveUpdateMcqDeckMeta,
   driveUpdateNoteMastery,
   driveUpdateProfileProgress,
+  ensureVaultDriveFileId,
+  getVaultDriveFileId,
   loadDriveVault,
+  loadPublicDriveMcqQuestions,
+  loadPublicDriveVault,
   refreshDriveFilesAndFolders,
   resetDriveVaultCache,
 } from './lib/driveDb';
@@ -249,12 +255,22 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('view');
   });
+  const [readOnlyDriveFileId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('drive');
+  });
+  const isReadOnly = Boolean(readOnlyViewUid || readOnlyDriveFileId);
+  const [readOnlyError, setReadOnlyError] = useState<string | null>(null);
+
+  const exitReadOnlyToOwnVault = () => {
+    window.location.search = '';
+  };
 
   const recentStorageKey = useMemo(() => {
-    if (readOnlyViewUid) return `arcadevault_recent_view_${readOnlyViewUid}`;
+    if (isReadOnly) return `arcadevault_recent_view_${readOnlyDriveFileId || readOnlyViewUid}`;
     if (user?.uid) return `arcadevault_recent_${user.uid}`;
     return null;
-  }, [readOnlyViewUid, user?.uid]);
+  }, [isReadOnly, readOnlyDriveFileId, readOnlyViewUid, user?.uid]);
 
   useEffect(() => {
     if (!recentStorageKey) {
@@ -332,23 +348,39 @@ export default function App() {
     }
   }, [recentStorageKey]);
 
-  useEffect(() => {
-    if (!readOnlyViewUid) return;
+  const loadReadOnlyVault = useCallback(async () => {
+    if (!isReadOnly) return;
     setLoadingData(true);
-    Promise.all([
-      getDoc(doc(db, 'users', readOnlyViewUid)).then((snap) => (snap.exists() ? (snap.data() as UserProfile) : null)).catch(() => null),
-      loadLegacyAllInventory(readOnlyViewUid),
-    ])
-      .then(([prof, inv]) => {
+    setReadOnlyError(null);
+    try {
+      if (readOnlyDriveFileId) {
+        const state = await loadPublicDriveVault(readOnlyDriveFileId);
+        setProfile(state.profile);
+        setTimetable(state.timetable);
+        setLabs(state.labs);
+        setNotes(state.notes);
+        setMcqDecks(state.mcqDecks);
+        setInterviews(state.interviews);
+        setFiles(state.files);
+        setFileFolders(state.fileFolders);
+        setFunItems(state.funItems);
+        setIntroPhase('done');
+        return;
+      }
+      if (readOnlyViewUid) {
+        const [prof, inv] = await Promise.all([
+          getDoc(doc(db, 'users', readOnlyViewUid)).then((snap) => (snap.exists() ? (snap.data() as UserProfile) : null)).catch(() => null),
+          loadLegacyAllInventory(readOnlyViewUid),
+        ]);
         if (prof) {
           setProfile(prof);
         } else {
           setProfile({
             ownerId: readOnlyViewUid,
-            displayName: 'Shared Vault Owner',
-            xp: 500,
-            level: 3,
-            streakCount: 7,
+            displayName: 'Shared Vault',
+            xp: 0,
+            level: 1,
+            streakCount: 0,
             lastActiveDate: '2026-12-31',
             dailyQuestDate: '2026-12-31',
             completedQuestIds: [],
@@ -368,9 +400,19 @@ export default function App() {
         setFileFolders(inv.fileFolders);
         setFunItems(inv.funItems);
         setIntroPhase('done');
-      })
-      .finally(() => setLoadingData(false));
-  }, [readOnlyViewUid]);
+      }
+    } catch (err) {
+      setReadOnlyError(err instanceof Error ? err.message : 'Could not load shared vault.');
+      setIntroPhase('done');
+    } finally {
+      setLoadingData(false);
+    }
+  }, [isReadOnly, readOnlyDriveFileId, readOnlyViewUid]);
+
+  useEffect(() => {
+    if (!isReadOnly) return;
+    void loadReadOnlyVault();
+  }, [isReadOnly, loadReadOnlyVault]);
 
   // Apply unlockable theme to <html>
   useEffect(() => {
@@ -389,7 +431,7 @@ export default function App() {
 
   // Fetch user profile & inventory from Google Drive once authenticated + Drive connected
   const refreshUserData = useCallback(async (u: User) => {
-    if (!getDriveAccessToken()) return;
+    if (isReadOnly || !getDriveAccessToken()) return;
     setLoadingData(true);
     setDriveGateError(null);
     try {
@@ -416,10 +458,11 @@ export default function App() {
     } finally {
       setLoadingData(false);
     }
-  }, [pushToast]);
+  }, [isReadOnly, pushToast]);
 
   // Keep activeTab synced to URL hash + localStorage so reloads land on the same page
   useEffect(() => {
+    if (isReadOnly) return;
     try {
       window.localStorage.setItem(TAB_STORAGE_KEY, activeTab);
       const targetHash = activeTab === 'home' ? '' : `#${activeTab}`;
@@ -430,7 +473,7 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, [activeTab]);
+  }, [activeTab, isReadOnly]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -446,7 +489,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady) return;
+    if (isReadOnly || !authReady) return;
     if (!user) {
       resetDriveVaultCache();
       setProfile(null);
@@ -464,12 +507,12 @@ export default function App() {
     }
     if (!driveConnected) return;
     void refreshUserData(user);
-  }, [authReady, user, driveConnected, refreshUserData]);
+  }, [isReadOnly, authReady, user, driveConnected, refreshUserData]);
 
   // Award XP, check Daily Quests & theme unlocks
   const awardXp = useCallback(
     async (baseXp: number, reason: string, questId?: string) => {
-      if (!user || !profile) return;
+      if (isReadOnly || !user || !profile) return;
       const quests = getDailyQuests(profile.dailyQuestDate);
       const matchingQuest = questId ? quests.find((q) => q.id === questId) : undefined;
       const questAlreadyDone = questId ? profile.completedQuestIds.includes(questId) : true;
@@ -520,12 +563,12 @@ export default function App() {
         completedQuestIds: nextCompleted,
       });
     },
-    [user, profile, pushToast]
+    [isReadOnly, user, profile, pushToast]
   );
 
   const handleSwitchTheme = useCallback(
     async (themeId: ThemeId) => {
-      if (!user || !profile) return;
+      if (isReadOnly || !user || !profile) return;
       const themeDef = THEMES.find((t) => t.id === themeId);
       if (!themeDef || profile.xp < themeDef.minXp) return;
       setProfile((prev) => (prev ? { ...prev, activeTheme: themeId } : prev));
@@ -534,11 +577,11 @@ export default function App() {
       pushToast(`Switched to ${themeDef.name}`);
       await driveUpdateProfileProgress(user.uid, { activeTheme: themeId });
     },
-    [user, profile, pushToast]
+    [isReadOnly, user, profile, pushToast]
   );
 
   const cycleUnlockedTheme = () => {
-    if (!profile) return;
+    if (isReadOnly || !profile) return;
     const unlocked = THEMES.filter((t) => profile.xp >= t.minXp);
     if (unlocked.length <= 1) {
       pushToast('Earn 150 XP to unlock Sunday Zine theme!', undefined, 'warn');
@@ -551,7 +594,7 @@ export default function App() {
 
   // Global Search shortcut: Ctrl + K (or Cmd + K)
   useEffect(() => {
-    if (!user || introPhase !== 'done') return;
+    if ((!user && !isReadOnly) || introPhase !== 'done') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -560,7 +603,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, introPhase]);
+  }, [user, isReadOnly, introPhase]);
 
   const openReaderWithHistory = useCallback(
     (item: ReaderItem, autoListen = false) => {
@@ -814,7 +857,7 @@ export default function App() {
   };
 
   const handleLoadStarterPack = async (batch: LabBatch) => {
-    if (!user || !profile) return;
+    if (isReadOnly || !user || !profile) return;
     setLoadingStarter(true);
     try {
       await driveSeedStarterPack(user.uid, profile, batch);
@@ -827,7 +870,7 @@ export default function App() {
   };
 
   const handleImportSem6Timetable = async (batch: LabBatch) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     await driveImportSem6Timetable(user.uid, batch);
     await refreshUserData(user);
     sfx.coin();
@@ -846,7 +889,7 @@ export default function App() {
     instructor: string;
     kind: ClassKind;
   }) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const saved = await driveSaveTimetableEntry(user.uid, input);
     setTimetable((prev) =>
       input.id ? prev.map((t) => (t.id === saved.id ? saved : t)) : [saved, ...prev]
@@ -855,7 +898,7 @@ export default function App() {
   };
 
   const handleDeleteTimetable = async (id: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const target = timetable.find((t) => t.id === id);
     setPendingConfirm({
       title: 'Delete Class Slot?',
@@ -880,7 +923,7 @@ export default function App() {
     tags: string[];
     status: LabStatus;
   }): Promise<LabProgram> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveLabProgram(user.uid, input);
     setLabs((prev) =>
       input.id ? prev.map((l) => (l.id === saved.id ? saved : l)) : [saved, ...prev]
@@ -897,7 +940,7 @@ export default function App() {
   };
 
   const handleDeleteLab = async (id: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const target = labs.find((l) => l.id === id);
     setPendingConfirm({
       title: 'Delete Lab Program?',
@@ -924,7 +967,7 @@ export default function App() {
     mastery?: number;
     lastReviewedAt?: string;
   }): Promise<NoteItem> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveNoteItem(user.uid, input);
     setNotes((prev) =>
       input.id ? prev.map((n) => (n.id === saved.id ? saved : n)) : [saved, ...prev]
@@ -941,7 +984,7 @@ export default function App() {
   };
 
   const handleDeleteNote = async (id: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const target = notes.find((n) => n.id === id);
     setPendingConfirm({
       title: 'Delete Note?',
@@ -957,7 +1000,7 @@ export default function App() {
   };
 
   const handleCardMastered = async (card: NoteItem) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const nextMastery = Math.min(3, card.mastery + 1);
     setNotes((prev) =>
       prev.map((n) =>
@@ -971,8 +1014,6 @@ export default function App() {
   };
 
   const handleLoadMcqQuestions = async (deckId: string): Promise<McqQuestion[]> => {
-    const targetUid = readOnlyViewUid ?? user?.uid;
-    if (!targetUid) return [];
     const deck = mcqDecks.find((d) => d.id === deckId);
     if (deck) {
       recordRecentVisit({
@@ -983,7 +1024,17 @@ export default function App() {
         tab: 'mcqs',
       });
     }
-    return driveLoadMcqDeckQuestions(targetUid, deckId);
+    if (isReadOnly) {
+      if (deck?.driveFileId) {
+        return loadPublicDriveMcqQuestions(deck.driveFileId);
+      }
+      if (readOnlyViewUid) {
+        return loadLegacyMcqQuestions(readOnlyViewUid, deckId);
+      }
+      return [];
+    }
+    if (!user?.uid) return [];
+    return driveLoadMcqDeckQuestions(user.uid, deckId);
   };
 
   const handleSaveMcqDeck = async (input: {
@@ -995,7 +1046,7 @@ export default function App() {
     lastPracticeScore?: number;
     lastPracticeTotal?: number;
   }): Promise<McqDeckMeta> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveMcqDeck(user.uid, input);
     setMcqDecks((prev) =>
       input.id ? prev.map((d) => (d.id === saved.id ? saved : d)) : [saved, ...prev]
@@ -1016,7 +1067,7 @@ export default function App() {
   };
 
   const handleSaveMcqPracticeScore = async (deckId: string, score: number, total: number) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     setMcqDecks((prev) =>
       prev.map((d) =>
         d.id === deckId ? { ...d, lastPracticeScore: score, lastPracticeTotal: total } : d
@@ -1030,7 +1081,7 @@ export default function App() {
   };
 
   const handleDeleteMcqDeck = async (deckId: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const target = mcqDecks.find((d) => d.id === deckId);
     setPendingConfirm({
       title: 'Delete MCQ Deck?',
@@ -1055,7 +1106,7 @@ export default function App() {
     link: string;
     tags: string[];
   }): Promise<InterviewItem> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveInterviewItem(user.uid, input);
     setInterviews((prev) =>
       input.id ? prev.map((i) => (i.id === saved.id ? saved : i)) : [saved, ...prev]
@@ -1072,7 +1123,7 @@ export default function App() {
   };
 
   const handleDeleteInterview = async (id: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const target = interviews.find((i) => i.id === id);
     setPendingConfirm({
       title: 'Delete Interview Topic?',
@@ -1101,7 +1152,7 @@ export default function App() {
     storageKey: string;
     folderId?: string;
   }): Promise<FileRecord> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveFileRecord(user.uid, input);
     setFiles((prev) =>
       input.id ? prev.map((f) => (f.id === saved.id ? saved : f)) : [saved, ...prev]
@@ -1172,7 +1223,7 @@ export default function App() {
     targetFolderId = '',
     onProgress?: (info: { fileName: string; completedFiles: number; totalFiles: number; percent: number }) => void
   ) => {
-    if (!user || fileList.length === 0) return;
+    if (isReadOnly || !user || fileList.length === 0) return;
     let importedCode = 0;
     let importedNotes = 0;
     let storedDrive = 0;
@@ -1573,10 +1624,8 @@ export default function App() {
   };
 
   const handleRefreshFiles = async () => {
-    if (readOnlyViewUid) {
-      const inv = await loadLegacyAllInventory(readOnlyViewUid);
-      setFiles(inv.files);
-      setFileFolders(inv.fileFolders);
+    if (isReadOnly) {
+      await loadReadOnlyVault();
       pushToast('Synced shared file index');
       return;
     }
@@ -1588,7 +1637,7 @@ export default function App() {
   };
 
   const handleDeleteFile = async (record: FileRecord) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     const driveFileId = parseDriveFileId(record.storageKey);
     try {
       if (driveFileId) {
@@ -1609,7 +1658,7 @@ export default function App() {
   };
 
   const handleSaveFolder = async (input: { id?: string; name: string; parentId?: string }): Promise<FileFolder> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveFileFolder(user.uid, input);
     setFileFolders((prev) => {
       const next = input.id ? prev.map((fld) => (fld.id === saved.id ? saved : fld)) : [...prev, saved];
@@ -1620,7 +1669,7 @@ export default function App() {
   };
 
   const handleDeleteFolder = async (folder: FileFolder, mode: 'move' | 'cascade' = 'move') => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     if (mode === 'cascade') {
       const folderSet = new Set<string>([folder.id]);
       let added = true;
@@ -1688,7 +1737,7 @@ export default function App() {
   };
 
   const handleMoveFile = async (file: FileRecord, targetFolderId: string) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     await driveMoveFileToFolder(user.uid, file.id, targetFolderId);
     setFiles((prev) => prev.map((f) => (f.id === file.id ? { ...f, folderId: targetFolderId } : f)));
     const destName = targetFolderId
@@ -1706,7 +1755,7 @@ export default function App() {
     storageKey?: string;
     tag: string;
   }): Promise<FunItem> => {
-    if (!user) throw new Error('Not signed in');
+    if (isReadOnly || !user) throw new Error('Read-only mode');
     const saved = await driveSaveFunItem(user.uid, input);
     setFunItems((prev) =>
       input.id ? prev.map((f) => (f.id === saved.id ? saved : f)) : [saved, ...prev]
@@ -1716,7 +1765,7 @@ export default function App() {
   };
 
   const handleDeleteFunItem = async (item: FunItem) => {
-    if (!user) return;
+    if (isReadOnly || !user) return;
     setPendingConfirm({
       title: 'Delete Stash Item?',
       message: `Remove "${item.title}" from your Google Drive vault?`,
@@ -1733,7 +1782,7 @@ export default function App() {
   };
 
   const handleSnakeScore = async (score: number) => {
-    if (!user || !profile) return;
+    if (isReadOnly || !user || !profile) return;
     const isNewBest = score > profile.bestSnakeScore;
     if (isNewBest) {
       setProfile((prev) => (prev ? { ...prev, bestSnakeScore: score } : prev));
@@ -1747,7 +1796,7 @@ export default function App() {
   };
 
   const handleMemoryComplete = async (moves: number) => {
-    if (!user || !profile) return;
+    if (isReadOnly || !user || !profile) return;
     const isNewBest = profile.bestMemoryMoves === 0 || moves < profile.bestMemoryMoves;
     if (isNewBest) {
       setProfile((prev) => (prev ? { ...prev, bestMemoryMoves: moves } : prev));
@@ -1760,7 +1809,7 @@ export default function App() {
 
   /* ---------- Loading Gate ---------- */
 
-  if (!authReady && !readOnlyViewUid) {
+  if (!authReady && !isReadOnly) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
         <div className="comic-panel px-8 py-6 font-display text-2xl font-bold">
@@ -1772,7 +1821,7 @@ export default function App() {
 
   /* ---------- Sign-In Splash Screen ---------- */
 
-  if (!user && !readOnlyViewUid) {
+  if (!user && !isReadOnly) {
     return (
       <div className="min-h-screen flex items-center justify-center p-5 sm:p-8">
         <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -1844,7 +1893,7 @@ export default function App() {
 
   /* ---------- Google Drive Reconnect Gate (when returning to reloaded session) ---------- */
 
-  if (user && !readOnlyViewUid && !driveConnected) {
+  if (user && !isReadOnly && !driveConnected) {
     return (
       <div className="min-h-screen flex items-center justify-center p-5 sm:p-8">
         <div className="comic-panel max-w-md w-full p-7 sm:p-8 space-y-5 text-center">
@@ -1911,21 +1960,65 @@ export default function App() {
     );
   }
 
-  /* ---------- Authenticated Workspace ---------- */
+  /* ---------- Read-Only Shared Vault Access Error ---------- */
+
+  if (isReadOnly && readOnlyError && !loadingData) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-5 sm:p-8">
+        <div className="comic-panel max-w-md w-full p-7 sm:p-8 space-y-5 text-center">
+          <div className="space-y-2">
+            <h1 className="font-display text-3xl font-bold">Shared Vault Unavailable</h1>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              {readOnlyError}
+            </p>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => void loadReadOnlyVault()}
+              className="comic-btn comic-btn-secondary w-full py-2.5 text-xs"
+            >
+              Retry Loading Vault
+            </button>
+            <button
+              type="button"
+              onClick={exitReadOnlyToOwnVault}
+              className="comic-btn comic-btn-primary w-full py-3 text-sm"
+            >
+              Create Your Own Vault
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- Workspace ---------- */
 
   const rank = computeRank(profile?.xp ?? 0);
 
   return (
     <div className="min-h-screen flex flex-col">
-      {readOnlyViewUid && (
-        <div className="bg-amber-400 text-black px-4 py-2.5 text-center text-xs sm:text-sm font-bold flex items-center justify-between gap-3 sticky top-0 z-50 border-b-2 border-black">
-          <span>👀 Viewing Shared ArcadeVault (Read-Only Mode) — {profile?.displayName || 'Shared Vault'}</span>
+      {isReadOnly && (
+        <div
+          className="px-4 sm:px-6 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 sticky top-0 z-50 border-b-2"
+          style={{
+            borderColor: 'var(--ink)',
+            backgroundColor: 'var(--bg-surface)',
+            color: 'var(--text-main)',
+          }}
+        >
+          <span className="inline-flex items-center gap-2 min-w-0 truncate">
+            <Eye className="w-4 h-4 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+            <span className="truncate">
+              Read-Only Shared Vault
+              {profile?.displayName ? ` · ${profile.displayName}` : ''}
+            </span>
+          </span>
           <button
             type="button"
-            onClick={() => {
-              window.location.search = '';
-            }}
-            className="px-3 py-1 bg-black text-white rounded-md text-xs font-bold hover:bg-gray-800 cursor-pointer"
+            onClick={exitReadOnlyToOwnVault}
+            className="comic-btn comic-btn-primary px-3 py-1.5 text-xs shrink-0 whitespace-nowrap"
           >
             Create Your Own Vault
           </button>
@@ -1934,7 +2027,7 @@ export default function App() {
       <div className="flex-1 flex">
 
       {/* Start Screen & Enter Arcade Mode Launch Animation */}
-      {introPhase !== 'done' && (
+      {introPhase !== 'done' && !isReadOnly && (
         <ArcadeStartScreen
           playerName={profile?.displayName ?? user?.displayName ?? 'Player One'}
           level={rank.level}
@@ -2026,47 +2119,62 @@ export default function App() {
               </nav>
             </div>
 
-            {/* Compact Player Footer */}
-            <div className="space-y-3 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
-              <div className="px-1 space-y-0.5">
-                <p className="text-sm font-bold truncate">{profile?.displayName ?? user?.displayName ?? 'Player'}</p>
-                <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                  Lv {rank.level} · {profile?.xp ?? 0} XP
+            {/* Compact Footer */}
+            {isReadOnly ? (
+              <div className="space-y-2.5 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
+                <p className="text-xs px-1 truncate" style={{ color: 'var(--text-muted)' }}>
+                  Shared by {profile?.displayName || 'Vault Owner'}
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={cycleUnlockedTheme}
-                  title="Switch unlocked theme"
-                  aria-label="Switch unlocked theme"
-                  className="comic-btn comic-btn-secondary flex-1 py-1.5 text-xs"
+                  onClick={exitReadOnlyToOwnVault}
+                  className="comic-btn comic-btn-primary w-full py-2 text-xs"
                 >
-                  <Palette className="w-3.5 h-3.5" />
-                  Theme
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const muted = sfx.toggleMute();
-                    setSfxMuted(muted);
-                  }}
-                  aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
-                  className="comic-btn comic-btn-secondary w-9 h-8 p-0"
-                >
-                  {sfxMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  aria-label="Sign out"
-                  title="Sign out"
-                  className="comic-btn comic-btn-secondary w-9 h-8 p-0"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
+                  Create Your Own Vault
                 </button>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-3 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
+                <div className="px-1 space-y-0.5">
+                  <p className="text-sm font-bold truncate">{profile?.displayName ?? user?.displayName ?? 'Player'}</p>
+                  <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    Lv {rank.level} · {profile?.xp ?? 0} XP
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={cycleUnlockedTheme}
+                    title="Switch unlocked theme"
+                    aria-label="Switch unlocked theme"
+                    className="comic-btn comic-btn-secondary flex-1 py-1.5 text-xs"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    Theme
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const muted = sfx.toggleMute();
+                      setSfxMuted(muted);
+                    }}
+                    aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+                    className="comic-btn comic-btn-secondary w-9 h-8 p-0"
+                  >
+                    {sfxMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="comic-btn comic-btn-secondary w-9 h-8 p-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </aside>
         </div>
       )}
@@ -2127,47 +2235,62 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Compact Player Footer */}
-        <div className="space-y-3 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
-          <div className="px-1 space-y-0.5">
-            <p className="text-sm font-bold truncate">{profile?.displayName ?? user?.displayName ?? 'Player'}</p>
-            <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-              Lv {rank.level} · {profile?.xp ?? 0} XP
+        {/* Compact Footer */}
+        {isReadOnly ? (
+          <div className="space-y-2.5 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
+            <p className="text-xs px-1 truncate" style={{ color: 'var(--text-muted)' }}>
+              Shared by {profile?.displayName || 'Vault Owner'}
             </p>
-          </div>
-          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={cycleUnlockedTheme}
-              title="Switch unlocked theme"
-              aria-label="Switch unlocked theme"
-              className="comic-btn comic-btn-secondary flex-1 py-1.5 text-xs"
+              onClick={exitReadOnlyToOwnVault}
+              className="comic-btn comic-btn-primary w-full py-2 text-xs"
             >
-              <Palette className="w-3.5 h-3.5" />
-              Theme
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const muted = sfx.toggleMute();
-                setSfxMuted(muted);
-              }}
-              aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
-              className="comic-btn comic-btn-secondary w-9 h-8 p-0"
-            >
-              {sfxMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              aria-label="Sign out"
-              title="Sign out"
-              className="comic-btn comic-btn-secondary w-9 h-8 p-0"
-            >
-              <LogOut className="w-3.5 h-3.5" />
+              Create Your Own Vault
             </button>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-3 pt-4 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
+            <div className="px-1 space-y-0.5">
+              <p className="text-sm font-bold truncate">{profile?.displayName ?? user?.displayName ?? 'Player'}</p>
+              <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                Lv {rank.level} · {profile?.xp ?? 0} XP
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={cycleUnlockedTheme}
+                title="Switch unlocked theme"
+                aria-label="Switch unlocked theme"
+                className="comic-btn comic-btn-secondary flex-1 py-1.5 text-xs"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                Theme
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const muted = sfx.toggleMute();
+                  setSfxMuted(muted);
+                }}
+                aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+                className="comic-btn comic-btn-secondary w-9 h-8 p-0"
+              >
+                {sfxMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                aria-label="Sign out"
+                title="Sign out"
+                className="comic-btn comic-btn-secondary w-9 h-8 p-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </aside>
 
       {/* Main Viewport */}
@@ -2189,10 +2312,15 @@ export default function App() {
               </button>
             </div>
             <h1 className="font-display text-2xl font-bold truncate whitespace-nowrap">{currentTabTitle}</h1>
+            {isReadOnly && (
+              <span className="hidden sm:inline text-xs font-medium whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                · View Only
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            {profile && (
+            {!isReadOnly && profile && (
               <button
                 type="button"
                 onClick={() => handleNavigate('home')}
@@ -2235,13 +2363,14 @@ export default function App() {
               </kbd>
             </button>
 
-            {user && !readOnlyViewUid && (
+            {user && !isReadOnly && (
               <button
                 type="button"
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}${window.location.pathname}?view=${user.uid}`;
+                onClick={async () => {
+                  const vaultId = getVaultDriveFileId() ?? (await ensureVaultDriveFileId(user.uid));
+                  const shareUrl = `${window.location.origin}${window.location.pathname}?view=${encodeURIComponent(user.uid)}${vaultId ? `&drive=${encodeURIComponent(vaultId)}` : ''}`;
                   void navigator.clipboard.writeText(shareUrl);
-                  pushToast('Shareable vault link copied to clipboard!', undefined, 'success');
+                  pushToast('Read-only share link copied! (Make sure your Drive ArcadeVault folder is shared as Viewer)', undefined, 'success');
                 }}
                 className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs sm:text-sm shrink-0"
                 title="Copy shareable read-only link"
@@ -2251,16 +2380,18 @@ export default function App() {
               </button>
             )}
 
-            <PWAInstallButton />
+            {!isReadOnly && <PWAInstallButton />}
 
-            <button
-              type="button"
-              onClick={() => setQuickAddOpen(true)}
-              className="comic-btn comic-btn-primary px-4 py-2 text-xs sm:text-sm"
-            >
-              <Plus className="w-4 h-4" />
-              Quick Add
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setQuickAddOpen(true)}
+                className="comic-btn comic-btn-primary px-4 py-2 text-xs sm:text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Quick Add
+              </button>
+            )}
           </div>
         </header>
 
@@ -2284,6 +2415,7 @@ export default function App() {
               interviews={interviews}
               files={files}
               recentVisits={recentVisits}
+              readOnly={isReadOnly}
               onNavigate={handleNavigate}
               onOpenRecentVisit={handleOpenRecentVisit}
               onClearRecentVisits={handleClearRecentVisits}
@@ -2295,6 +2427,7 @@ export default function App() {
           ) : activeTab === 'timetable' ? (
             <TimetableView
               entries={timetable}
+              readOnly={isReadOnly}
               onSave={handleSaveTimetable}
               onDelete={handleDeleteTimetable}
               onImportSem6={handleImportSem6Timetable}
@@ -2302,6 +2435,7 @@ export default function App() {
           ) : activeTab === 'labs' ? (
             <LabsView
               labs={labs}
+              readOnly={isReadOnly}
               onSave={handleSaveLab}
               onDelete={handleDeleteLab}
               onToast={(msg) => pushToast(msg)}
@@ -2310,6 +2444,7 @@ export default function App() {
           ) : activeTab === 'notes' ? (
             <NotesView
               notes={notes}
+              readOnly={isReadOnly}
               onSave={handleSaveNote}
               onDelete={handleDeleteNote}
               onOpenReader={openReaderWithHistory}
@@ -2319,6 +2454,7 @@ export default function App() {
           ) : activeTab === 'mcqs' ? (
             <McqStudioView
               decks={mcqDecks}
+              readOnly={isReadOnly}
               onLoadDeckQuestions={handleLoadMcqQuestions}
               onSaveDeck={handleSaveMcqDeck}
               onSavePracticeScore={handleSaveMcqPracticeScore}
@@ -2329,6 +2465,7 @@ export default function App() {
           ) : activeTab === 'interviews' ? (
             <InterviewsView
               items={interviews}
+              readOnly={isReadOnly}
               onSave={handleSaveInterview}
               onDelete={handleDeleteInterview}
               onOpenReader={openReaderWithHistory}
@@ -2337,7 +2474,7 @@ export default function App() {
             <FilesView
               files={files}
               folders={fileFolders}
-              readOnly={Boolean(readOnlyViewUid)}
+              readOnly={isReadOnly}
               driveConnected={driveConnected}
               onConnectDrive={async () => {
                 await handleConnectDrive();
@@ -2372,6 +2509,7 @@ export default function App() {
           ) : (
             <FunCornerView
               items={funItems}
+              readOnly={isReadOnly}
               bestSnakeScore={profile.bestSnakeScore}
               bestMemoryMoves={profile.bestMemoryMoves}
               onSaveItem={handleSaveFunItem}
@@ -2399,20 +2537,23 @@ export default function App() {
       </div>
 
       {/* Modals */}
-      <QuickAddModal
-        open={quickAddOpen}
-        defaultTab={activeTab}
-        onClose={() => setQuickAddOpen(false)}
-        onAddTimetable={handleSaveTimetable}
-        onAddLab={async (v) => { await handleSaveLab(v); }}
-        onAddNote={async (v) => { await handleSaveNote(v); }}
-        onAddInterview={async (v) => { await handleSaveInterview(v); }}
-        onAddFun={async (v) => { await handleSaveFunItem(v); }}
-      />
+      {!isReadOnly && (
+        <QuickAddModal
+          open={quickAddOpen}
+          defaultTab={activeTab}
+          onClose={() => setQuickAddOpen(false)}
+          onAddTimetable={handleSaveTimetable}
+          onAddLab={async (v) => { await handleSaveLab(v); }}
+          onAddNote={async (v) => { await handleSaveNote(v); }}
+          onAddInterview={async (v) => { await handleSaveInterview(v); }}
+          onAddFun={async (v) => { await handleSaveFunItem(v); }}
+        />
+      )}
 
       <BlockReaderModal
         item={readerState?.item ?? null}
         autoListen={readerState?.autoListen ?? false}
+        readOnly={isReadOnly}
         onClose={() => setReaderState(null)}
         onMarkReviewed={(item) => {
           void awardXp(15, `Read "${item.title.slice(0, 28)}"`, 'q_read_one');
@@ -2422,6 +2563,7 @@ export default function App() {
       <FlashcardQuizModal
         open={quizOpen}
         cards={notes.filter((n) => n.isFlashcard)}
+        readOnly={isReadOnly}
         onClose={() => setQuizOpen(false)}
         onCardMastered={(card) => void handleCardMastered(card)}
         onDeckComplete={() => void awardXp(10, 'Quiz deck completed!', 'q_flashcard')}

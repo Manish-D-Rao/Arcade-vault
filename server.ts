@@ -208,6 +208,82 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.get('/api/drive/public/:fileId', async (req, res) => {
+    const fileId = typeof req.params.fileId === 'string' ? req.params.fileId.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
+      res.status(400).json({ error: 'Invalid shared Google Drive file ID.' });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const driveUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+      const upstream = await fetch(driveUrl, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'User-Agent': 'ArcadeVault-PublicViewer/1.0',
+        },
+      });
+
+      if (upstream.status === 404) {
+        res.status(404).json({ error: 'Shared vault file was not found in Google Drive.' });
+        return;
+      }
+      if (upstream.status === 401 || upstream.status === 403) {
+        res.status(403).json({
+          error:
+            'This ArcadeVault folder is not public yet. Ask the owner to set their ArcadeVault folder in Google Drive to "Anyone with the link (Viewer)".',
+        });
+        return;
+      }
+      if (!upstream.ok) {
+        res.status(502).json({ error: `Could not read shared Google Drive vault (HTTP ${upstream.status}).` });
+        return;
+      }
+
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      const rawText = await upstream.text();
+      if (rawText.length > 6_000_000) {
+        res.status(413).json({ error: 'Shared vault JSON is too large to load directly.' });
+        return;
+      }
+
+      const trimmed = rawText.trim();
+      const looksHtml =
+        contentType.includes('text/html') ||
+        trimmed.startsWith('<!DOCTYPE') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<HTML');
+
+      if (looksHtml) {
+        res.status(403).json({
+          error:
+            'This ArcadeVault folder is still Restricted in Google Drive. Ask the owner to set their ArcadeVault folder to "Anyone with the link (Viewer)".',
+        });
+        return;
+      }
+
+      const parsed = JSON.parse(trimmed) as unknown;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(parsed);
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        res.status(422).json({ error: 'Shared Google Drive link did not return valid vault JSON.' });
+        return;
+      }
+      const msg = err instanceof Error && err.name === 'AbortError'
+        ? 'Timed out waiting for Google Drive. Please try again.'
+        : 'Could not load shared Google Drive vault right now.';
+      res.status(502).json({ error: msg });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.post('/api/mcq/extract', async (req, res) => {
     const clientIp = req.ip || 'unknown';
     if (!checkRateLimit(clientIp)) {

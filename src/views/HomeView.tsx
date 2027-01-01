@@ -118,6 +118,7 @@ interface HomeViewProps {
   onSwitchTheme: (themeId: ThemeId) => void;
   onLoadStarterPack: (batch: LabBatch) => Promise<void>;
   loadingStarter: boolean;
+  readOnly?: boolean;
 }
 
 export function HomeView({
@@ -135,6 +136,7 @@ export function HomeView({
   onSwitchTheme,
   onLoadStarterPack,
   loadingStarter,
+  readOnly = false,
 }: HomeViewProps) {
   const rank = useMemo(() => computeRank(profile.xp), [profile.xp]);
   const quests = useMemo(() => getDailyQuests(profile.dailyQuestDate), [profile.dailyQuestDate]);
@@ -196,66 +198,82 @@ export function HomeView({
 
   return (
     <div className="space-y-6 max-w-6xl">
-      {/* BOSS-BAR: Full-width XP Progress & Rank */}
-      <section className="comic-panel p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {readOnly ? (
+        <section className="comic-panel p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-              {SEM6_META.title} · Batch {SEM6_META.defaultBatch} · {SEM6_META.homeRoom} · Advisor: {SEM6_META.advisor}
+              {SEM6_META.title} · Shared Study Vault · Read-Only
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold leading-none text-balance">
-              Level {rank.level} · {rank.title}
+            <h2 className="font-display text-2xl sm:text-3xl font-bold leading-none text-balance">
+              {profile.displayName ? `${profile.displayName}'s Vault` : 'Shared Study Vault'}
             </h2>
           </div>
+          <p className="text-xs sm:text-sm font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            {labs.length} Labs · {notes.length} Notes · {files.length} Files
+          </p>
+        </section>
+      ) : (
+        /* BOSS-BAR: Full-width XP Progress & Rank */
+        <section className="comic-panel p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                {SEM6_META.title} · Batch {SEM6_META.defaultBatch} · {SEM6_META.homeRoom} · Advisor: {SEM6_META.advisor}
+              </p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold leading-none text-balance">
+                Level {rank.level} · {rank.title}
+              </h2>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-sm font-mono tabular-nums">
-            <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: profile.streakCount > 0 ? 'var(--accent-warn)' : 'var(--text-muted)' }}>
-              <Flame
-                className={`w-4 h-4 ${profile.streakCount > 0 ? 'flame-pulse' : ''}`}
-                style={{ fill: profile.streakCount > 0 ? 'currentColor' : 'none' }}
-              />
-              {profile.streakCount} day streak
-            </span>
-            <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
-            <span className="font-semibold" style={{ color: 'var(--accent-success)' }}>
-              {profile.xp} / {rank.nextXp} XP
+            <div className="flex flex-wrap items-center gap-4 text-sm font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: profile.streakCount > 0 ? 'var(--accent-warn)' : 'var(--text-muted)' }}>
+                <Flame
+                  className={`w-4 h-4 ${profile.streakCount > 0 ? 'flame-pulse' : ''}`}
+                  style={{ fill: profile.streakCount > 0 ? 'currentColor' : 'none' }}
+                />
+                {profile.streakCount} day streak
+              </span>
+              <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span>
+              <span className="font-semibold" style={{ color: 'var(--accent-success)' }}>
+                {profile.xp} / {rank.nextXp} XP
+              </span>
+            </div>
+          </div>
+
+          {/* Segmented Boss Meter */}
+          <div
+            className="h-6 rounded-lg border-2 overflow-hidden relative"
+            style={{ borderColor: 'var(--ink)', backgroundColor: 'var(--bg-recessed)' }}
+            role="progressbar"
+            aria-valuenow={rank.progressPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="XP progress to next level"
+          >
+            <div
+              className="h-full boss-bar-fill"
+              style={{
+                width: `${Math.max(4, rank.progressPct)}%`,
+                backgroundColor: 'var(--accent-primary)',
+              }}
+            />
+            <span
+              className="absolute inset-0 flex items-center justify-center text-xs font-mono font-bold tabular-nums mix-blend-difference text-white"
+            >
+              {rank.progressPct}% to Level {rank.level + 1}
             </span>
           </div>
-        </div>
 
-        {/* Segmented Boss Meter */}
-        <div
-          className="h-6 rounded-lg border-2 overflow-hidden relative"
-          style={{ borderColor: 'var(--ink)', backgroundColor: 'var(--bg-recessed)' }}
-          role="progressbar"
-          aria-valuenow={rank.progressPct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="XP progress to next level"
-        >
-          <div
-            className="h-full boss-bar-fill"
-            style={{
-              width: `${Math.max(4, rank.progressPct)}%`,
-              backgroundColor: 'var(--accent-primary)',
-            }}
-          />
-          <span
-            className="absolute inset-0 flex items-center justify-center text-xs font-mono font-bold tabular-nums mix-blend-difference text-white"
-          >
-            {rank.progressPct}% to Level {rank.level + 1}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-          <span>
-            {nextLockedTheme
-              ? `${nextLockedTheme.minXp - profile.xp} XP away from unlocking ${nextLockedTheme.name} (Stage ${nextLockedTheme.levelRequired})`
-              : 'All 6 Semester 6 themes unlocked!'}
-          </span>
-          <span className="font-mono tabular-nums">+{profile.dailyXpEarned} XP earned today</span>
-        </div>
-      </section>
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+            <span>
+              {nextLockedTheme
+                ? `${nextLockedTheme.minXp - profile.xp} XP away from unlocking ${nextLockedTheme.name} (Stage ${nextLockedTheme.levelRequired})`
+                : 'All 6 Semester 6 themes unlocked!'}
+            </span>
+            <span className="font-mono tabular-nums">+{profile.dailyXpEarned} XP earned today</span>
+          </div>
+        </section>
+      )}
 
       {/* Recently Visited Quick-Jump Strip */}
       <section className="comic-panel p-5 sm:p-6 space-y-3.5">
@@ -317,7 +335,7 @@ export function HomeView({
       </section>
 
       {/* Optional One-Click Sem VI Section B Pack when Inventory is Empty */}
-      {isEmpty && !profile.starterPackLoaded && (
+      {!readOnly && isEmpty && !profile.starterPackLoaded && (
         <section
           className="comic-panel p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
           style={{ backgroundColor: 'var(--bg-surface)' }}
@@ -356,7 +374,7 @@ export function HomeView({
 
       {/* Primary 2-Column Split: One-Bite 60s Preview + Surprise Me | Daily Quests */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="comic-panel p-5 sm:p-6 lg:col-span-7 flex flex-col justify-between gap-5">
+        <section className={`comic-panel p-5 sm:p-6 ${readOnly ? 'lg:col-span-12' : 'lg:col-span-7'} flex flex-col justify-between gap-5`}>
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
@@ -403,99 +421,109 @@ export function HomeView({
               </>
             ) : (
               <div className="py-4 space-y-2">
-                <h3 className="font-display text-2xl font-bold">Ready for Your First Bite</h3>
+                <h3 className="font-display text-2xl font-bold">
+                  {readOnly ? 'No Reading Cards Shared Yet' : 'Ready for Your First Bite'}
+                </h3>
                 <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  Add a note, upload a `.txt` or `.md` file, or load the Starter Pack—your 60-second reading preview will spotlight right here whenever you open ArcadeVault.
+                  {readOnly
+                    ? 'Browse Timetable, Labs, MCQs, or Files from the sidebar to explore this shared vault.'
+                    : 'Add a note, upload a `.txt` or `.md` file, or load the Starter Pack—your 60-second reading preview will spotlight right here whenever you open ArcadeVault.'}
                 </p>
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            {featuredBite ? (
-              <>
+          {(featuredBite || !readOnly) && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              {featuredBite ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReader(featuredBite, false)}
+                    className="comic-btn comic-btn-primary px-4 py-2.5 text-sm"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    Read Card
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReader(featuredBite, true)}
+                    className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
+                  >
+                    <Play className="w-4 h-4" />
+                    Listen
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => onOpenReader(featuredBite, false)}
+                  onClick={() => onNavigate('notes')}
                   className="comic-btn comic-btn-primary px-4 py-2.5 text-sm"
                 >
                   <BookOpen className="w-4 h-4" />
-                  Read Card
+                  Add First Note
                 </button>
+              )}
+              {(readablePool.length > 0 || !readOnly) && (
                 <button
                   type="button"
-                  onClick={() => onOpenReader(featuredBite, true)}
+                  onClick={handleSurpriseMe}
                   className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
+                  style={{ color: 'var(--accent-secondary)' }}
                 >
-                  <Play className="w-4 h-4" />
-                  Listen
+                  <Dice5 className="w-4 h-4" />
+                  Surprise Me
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate('notes')}
-                className="comic-btn comic-btn-primary px-4 py-2.5 text-sm"
-              >
-                <BookOpen className="w-4 h-4" />
-                Add First Note
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSurpriseMe}
-              className="comic-btn comic-btn-secondary px-4 py-2.5 text-sm"
-              style={{ color: 'var(--accent-secondary)' }}
-            >
-              <Dice5 className="w-4 h-4" />
-              Surprise Me
-            </button>
-          </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Daily Quests */}
-        <section className="comic-panel p-5 sm:p-6 lg:col-span-5 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-2xl font-bold">Daily Quests</h3>
-              <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {profile.completedQuestIds.filter((id) => quests.some((q) => q.id === id)).length}/{quests.length} done
-              </span>
-            </div>
+        {!readOnly && (
+          <section className="comic-panel p-5 sm:p-6 lg:col-span-5 flex flex-col justify-between gap-4">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-2xl font-bold">Daily Quests</h3>
+                <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  {profile.completedQuestIds.filter((id) => quests.some((q) => q.id === id)).length}/{quests.length} done
+                </span>
+              </div>
 
-            <div className="divide-y-2" style={{ borderColor: 'var(--border-color)' }}>
-              {quests.map((q) => {
-                const done = profile.completedQuestIds.includes(q.id);
-                return (
-                  <div key={q.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <CheckCircle2
-                        className="w-4 h-4 mt-0.5 shrink-0"
-                        style={{ color: done ? 'var(--accent-success)' : 'var(--text-muted)' }}
-                      />
-                      <div className="min-w-0">
-                        <p
-                          className={`text-sm font-semibold ${done ? 'line-through opacity-70' : ''}`}
-                        >
-                          {q.title}
-                        </p>
-                        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {done ? 'Cleared today' : q.hint}
-                        </p>
+              <div className="divide-y-2" style={{ borderColor: 'var(--border-color)' }}>
+                {quests.map((q) => {
+                  const done = profile.completedQuestIds.includes(q.id);
+                  return (
+                    <div key={q.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <CheckCircle2
+                          className="w-4 h-4 mt-0.5 shrink-0"
+                          style={{ color: done ? 'var(--accent-success)' : 'var(--text-muted)' }}
+                        />
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-semibold ${done ? 'line-through opacity-70' : ''}`}
+                          >
+                            {q.title}
+                          </p>
+                          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {done ? 'Cleared today' : q.hint}
+                          </p>
+                        </div>
                       </div>
+                      <span
+                        className="font-mono text-xs font-semibold tabular-nums shrink-0"
+                        style={{ color: done ? 'var(--accent-success)' : 'var(--accent-warn)' }}
+                      >
+                        +{q.rewardXp} XP
+                      </span>
                     </div>
-                    <span
-                      className="font-mono text-xs font-semibold tabular-nums shrink-0"
-                      style={{ color: done ? 'var(--accent-success)' : 'var(--accent-warn)' }}
-                    >
-                      +{q.rewardXp} XP
-                    </span>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
 
       {/* Second Row: Inventory Counts Strip */}
@@ -532,7 +560,7 @@ export function HomeView({
 
       {/* Third Row: Today's Schedule + Unlockable Themes */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="comic-panel p-5 sm:p-6 lg:col-span-6 space-y-4">
+        <section className={`comic-panel p-5 sm:p-6 ${readOnly ? 'lg:col-span-12' : 'lg:col-span-6'} space-y-4`}>
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-2xl font-bold">Up Next · {todayDay}</h3>
             <button
@@ -546,7 +574,9 @@ export function HomeView({
           </div>
           {todayClasses.length === 0 ? (
             <p className="text-sm leading-relaxed py-3" style={{ color: 'var(--text-muted)' }}>
-              No classes scheduled for {todayDay}. Open Timetable to add your weekly lectures and labs.
+              {readOnly
+                ? `No classes scheduled for ${todayDay}.`
+                : `No classes scheduled for ${todayDay}. Open Timetable to add your weekly lectures and labs.`}
             </p>
           ) : (
             <div className="divide-y-2" style={{ borderColor: 'var(--border-color)' }}>
@@ -567,60 +597,62 @@ export function HomeView({
           )}
         </section>
 
-        <section className="comic-panel p-5 sm:p-6 lg:col-span-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <Palette className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />
-            <h3 className="font-display text-2xl font-bold">Unlockable Themes</h3>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {THEMES.map((theme) => {
-              const unlocked = profile.xp >= theme.minXp;
-              const active = profile.activeTheme === theme.id;
-              return (
-                <button
-                  key={theme.id}
-                  type="button"
-                  disabled={!unlocked}
-                  onClick={() => onSwitchTheme(theme.id)}
-                  className="p-3.5 rounded-xl border-2 text-left space-y-2 transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  style={{
-                    borderColor: active ? 'var(--accent-primary)' : 'var(--ink)',
-                    backgroundColor: active ? 'var(--bg-surface)' : 'var(--bg-recessed)',
-                    boxShadow: active ? '3px 3px 0 0 var(--shadow-color)' : 'none',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {theme.swatches.map((hex) => (
-                        <span
-                          key={hex}
-                          className="w-3.5 h-3.5 rounded-sm border"
-                          style={{ backgroundColor: hex, borderColor: 'var(--ink)' }}
-                        />
-                      ))}
+        {!readOnly && (
+          <section className="comic-panel p-5 sm:p-6 lg:col-span-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Palette className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />
+              <h3 className="font-display text-2xl font-bold">Unlockable Themes</h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {THEMES.map((theme) => {
+                const unlocked = profile.xp >= theme.minXp;
+                const active = profile.activeTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => onSwitchTheme(theme.id)}
+                    className="p-3.5 rounded-xl border-2 text-left space-y-2 transition-transform cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                    style={{
+                      borderColor: active ? 'var(--accent-primary)' : 'var(--ink)',
+                      backgroundColor: active ? 'var(--bg-surface)' : 'var(--bg-recessed)',
+                      boxShadow: active ? '3px 3px 0 0 var(--shadow-color)' : 'none',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {theme.swatches.map((hex) => (
+                          <span
+                            key={hex}
+                            className="w-3.5 h-3.5 rounded-sm border"
+                            style={{ backgroundColor: hex, borderColor: 'var(--ink)' }}
+                          />
+                        ))}
+                      </div>
+                      {!unlocked ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                          <Lock className="w-3 h-3" />
+                          {theme.minXp} XP
+                        </span>
+                      ) : active ? (
+                        <span className="text-[11px] font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                          Active
+                        </span>
+                      ) : null}
                     </div>
-                    {!unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                        <Lock className="w-3 h-3" />
-                        {theme.minXp} XP
-                      </span>
-                    ) : active ? (
-                      <span className="text-[11px] font-semibold" style={{ color: 'var(--accent-primary)' }}>
-                        Active
-                      </span>
-                    ) : null}
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold">{theme.name}</p>
-                    <p className="text-xs leading-snug" style={{ color: 'var(--text-muted)' }}>
-                      {theme.tagline}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                    <div>
+                      <p className="text-sm font-bold">{theme.name}</p>
+                      <p className="text-xs leading-snug" style={{ color: 'var(--text-muted)' }}>
+                        {theme.tagline}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

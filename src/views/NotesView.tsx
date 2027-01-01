@@ -24,9 +24,10 @@ interface NotesViewProps {
   onOpenReader: (item: ReaderItem, autoListen?: boolean) => void;
   onOpenQuiz: () => void;
   onToast: (msg: string) => void;
+  readOnly?: boolean;
 }
 
-export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, onToast }: NotesViewProps) {
+export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, onToast, readOnly = false }: NotesViewProps) {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'cards'>('all');
   const [formOpen, setFormOpen] = useState(false);
@@ -131,38 +132,46 @@ export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, o
           className="flex-1 min-w-[220px] max-w-sm"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            multiple
-            accept=".txt,.md,.markdown,.csv,.json"
-            className="hidden"
-            onChange={(e) => {
-              void handleImportTextFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import .txt/.md
-          </button>
-          <button
-            type="button"
-            onClick={onOpenQuiz}
-            className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
-            style={{ color: 'var(--accent-secondary)' }}
-          >
-            <Shuffle className="w-3.5 h-3.5" />
-            Shuffle Quiz ({flashcardCount})
-          </button>
-          <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
-            <Plus className="w-4 h-4" />
-            New Note
-          </button>
+          {!readOnly && (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept=".txt,.md,.markdown,.csv,.json"
+                className="hidden"
+                onChange={(e) => {
+                  void handleImportTextFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Import .txt/.md
+              </button>
+            </>
+          )}
+          {(!readOnly || flashcardCount > 0) && (
+            <button
+              type="button"
+              onClick={onOpenQuiz}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+              style={{ color: 'var(--accent-secondary)' }}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              Shuffle Quiz ({flashcardCount})
+            </button>
+          )}
+          {!readOnly && (
+            <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-xs">
+              <Plus className="w-4 h-4" />
+              New Note
+            </button>
+          )}
         </div>
       </div>
 
@@ -175,7 +184,7 @@ export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, o
         </button>
       </div>
 
-      {formOpen && (
+      {!readOnly && formOpen && (
         <form onSubmit={handleSubmit} className="comic-panel p-5 space-y-4">
           <h3 className="font-display text-2xl font-bold">{editingId ? 'Edit Note' : 'New Bite-Sized Note'}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -216,16 +225,20 @@ export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, o
         </form>
       )}
 
-      {filtered.length === 0 && !formOpen ? (
+      {filtered.length === 0 && (readOnly || !formOpen) ? (
         <div className="comic-panel p-10 text-center space-y-3">
           <h3 className="font-display text-2xl font-bold">No Notes Yet</h3>
           <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--text-muted)' }}>
-            Dictate quick revision notes, import `.txt`/`.md` files anytime, and flip flashcards with Shuffle Quiz.
+            {readOnly
+              ? 'No shared notes match your current filter.'
+              : 'Dictate quick revision notes, import `.txt`/`.md` files anytime, and flip flashcards with Shuffle Quiz.'}
           </p>
-          <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
-            <Plus className="w-4 h-4" />
-            Create First Note
-          </button>
+          {!readOnly && (
+            <button type="button" onClick={openNew} className="comic-btn comic-btn-primary px-4 py-2 text-sm">
+              <Plus className="w-4 h-4" />
+              Create First Note
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -242,7 +255,7 @@ export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, o
                 </p>
                 {note.isFlashcard && (
                   <p className="text-xs font-mono tabular-nums font-semibold" style={{ color: 'var(--accent-success)' }}>
-                    Flashcard · Mastery {note.mastery}/3
+                    {readOnly ? 'Flashcard' : `Flashcard · Mastery ${note.mastery}/3`}
                   </p>
                 )}
               </div>
@@ -266,14 +279,16 @@ export function NotesView({ notes, onSave, onDelete, onOpenReader, onOpenQuiz, o
                     <Play className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => openEdit(note)} aria-label={`Edit ${note.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button type="button" onClick={() => void onDelete(note.id)} aria-label={`Delete ${note.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => openEdit(note)} aria-label={`Edit ${note.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => void onDelete(note.id)} aria-label={`Delete ${note.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             </article>
           ))}
