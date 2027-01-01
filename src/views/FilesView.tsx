@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  Eye,
   FileCode2,
   FileImage,
   FileText,
@@ -37,11 +36,14 @@ interface FilesViewProps {
   files: FileRecord[];
   folders: FileFolder[];
   readOnly?: boolean;
+  driveConnected?: boolean;
+  onConnectDrive?: () => Promise<void>;
   onUploadFiles: (
     fileList: File[],
     defaultSubject: string,
     defaultTags: string[],
-    targetFolderId?: string
+    targetFolderId?: string,
+    onProgress?: (info: { fileName: string; completedFiles: number; totalFiles: number; percent: number }) => void
   ) => Promise<void>;
   onSaveMeta: (meta: {
     id?: string;
@@ -57,7 +59,6 @@ interface FilesViewProps {
     storageKey: string;
     folderId?: string;
   }) => Promise<FileRecord>;
-  onPreview: (record: FileRecord) => void;
   onDelete: (record: FileRecord) => Promise<void>;
   onSaveFolder: (input: { id?: string; name: string; parentId?: string }) => Promise<FileFolder>;
   onDeleteFolder: (folder: FileFolder, mode?: 'move' | 'cascade') => Promise<void>;
@@ -88,9 +89,10 @@ export function FilesView({
   files,
   folders,
   readOnly = false,
+  driveConnected = false,
+  onConnectDrive,
   onUploadFiles,
   onSaveMeta,
-  onPreview,
   onDelete,
   onSaveFolder,
   onDeleteFolder,
@@ -105,12 +107,25 @@ export function FilesView({
   const [draggingDropzone, setDraggingDropzone] = useState(false);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    fileName: string;
+    completedFiles: number;
+    totalFiles: number;
+    percent: number;
+  } | null>(null);
   const [syncingList, setSyncingList] = useState(false);
   const [defaultSubject, setDefaultSubject] = useState('');
   const [defaultTags, setDefaultTags] = useState<string[]>([]);
 
   // Folder navigation state: '' = Vault Root, '__ALL__' = Flat view of all files across folders
-  const [currentFolderId, setCurrentFolderId] = useState<string>('');
+  const [currentFolderId, setCurrentFolderId] = useState<string>(() => {
+    if (readOnly) return '';
+    try {
+      return window.localStorage.getItem('arcadevault_active_folder') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
 
@@ -129,6 +144,9 @@ export function FilesView({
     nestedFiles: number;
   } | null>(null);
   const [deletingFolder, setDeletingFolder] = useState(false);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<FileRecord | null>(null);
+  const [deletingFile, setDeletingFile] = useState(false);
+  const [connectingDrive, setConnectingDrive] = useState(false);
 
   // Move file popover state
   const [movingFileId, setMovingFileId] = useState<string | null>(null);
@@ -271,6 +289,13 @@ export function FilesView({
 
   const selectFolder = (folderId: string) => {
     setCurrentFolderId(folderId);
+    if (!readOnly) {
+      try {
+        window.localStorage.setItem('arcadevault_active_folder', folderId);
+      } catch {
+        // ignore
+      }
+    }
     if (folderId && folderId !== '__ALL__') {
       expandPathToFolder(folderId);
       const fld = folderById.get(folderId);
@@ -282,8 +307,22 @@ export function FilesView({
   };
 
   useEffect(() => {
+    if (activeFolderId && activeFolderId !== '__ALL__') {
+      expandPathToFolder(activeFolderId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFolderId, folders.length]);
+
+  useEffect(() => {
     if (!focusFolder) return;
     setCurrentFolderId(focusFolder.folderId);
+    if (!readOnly) {
+      try {
+        window.localStorage.setItem('arcadevault_active_folder', focusFolder.folderId);
+      } catch {
+        // ignore
+      }
+    }
     if (focusFolder.folderId && focusFolder.folderId !== '__ALL__') {
       expandPathToFolder(focusFolder.folderId);
     }
@@ -330,10 +369,19 @@ export function FilesView({
     const list = Array.from(raw);
     if (list.length === 0) return;
     setUploading(true);
+    setUploadProgress({
+      fileName: list[0].name,
+      completedFiles: 0,
+      totalFiles: list.length,
+      percent: 0,
+    });
     try {
-      await onUploadFiles(list, defaultSubject.trim(), defaultTags, targetFolderId);
+      await onUploadFiles(list, defaultSubject.trim(), defaultTags, targetFolderId, (info) => {
+        setUploadProgress(info);
+      });
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -418,14 +466,6 @@ export function FilesView({
     const nestedFolders = Math.max(0, descSet.size - 1);
     const nestedFiles = files.filter((f) => f.folderId && descSet.has(f.folderId)).length;
 
-    if (nestedFolders === 0 && nestedFiles === 0) {
-      await onDeleteFolder(folder, 'cascade');
-      if (activeFolderId === folder.id) {
-        setCurrentFolderId(folder.parentId || '');
-      }
-      return;
-    }
-
     setDeleteFolderTarget({ folder, nestedFolders, nestedFiles });
   };
 
@@ -439,6 +479,8 @@ export function FilesView({
         setCurrentFolderId(folder.parentId || '');
       }
       setDeleteFolderTarget(null);
+    } catch {
+      // toast handled by parent
     } finally {
       setDeletingFolder(false);
     }
@@ -692,8 +734,51 @@ export function FilesView({
                 </span>
               </div>
               <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Upload PDFs, Word (.docx), screenshots (PNG/JPG), code files, or text up to 100 MB directly into your active folder—stored in the cloud DB with built-in read-only viewers on any device.
+                Upload PDFs, Word (.docx), screenshots (PNG/JPG), code files, or text directly into your{' '}
+                <strong style={{ color: 'var(--text-main)' }}>Google Drive ArcadeVault folder</strong>—fast cross-device access.
               </p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {driveConnected ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 border"
+                    style={{
+                      borderColor: 'var(--accent-success)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--accent-success)',
+                    }}
+                  >
+                    ● Google Drive Connected
+                  </span>
+                ) : (
+                  onConnectDrive && (
+                    <button
+                      type="button"
+                      disabled={connectingDrive}
+                      onClick={async () => {
+                        setConnectingDrive(true);
+                        try {
+                          await onConnectDrive();
+                        } catch {
+                          // toast handled by parent
+                        } finally {
+                          setConnectingDrive(false);
+                        }
+                      }}
+                      className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-2"
+                    >
+                      <span className="bg-white rounded-full p-0.5 inline-flex items-center justify-center shrink-0">
+                        <svg className="w-3.5 h-3.5 block" viewBox="0 0 48 48" aria-hidden="true">
+                          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                        </svg>
+                      </span>
+                      {connectingDrive ? 'Connecting Google Drive...' : 'Connect Google Drive'}
+                    </button>
+                  )
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <input
@@ -713,7 +798,9 @@ export function FilesView({
                 className="comic-btn comic-btn-primary px-4 py-2 text-sm"
               >
                 <UploadCloud className="w-4 h-4" />
-                {uploading ? 'Uploading...' : 'Choose Files'}
+                {uploading
+                  ? `Uploading ${uploadProgress ? `${uploadProgress.percent}%` : '...'}`
+                  : 'Choose Files'}
               </button>
               <button
                 type="button"
@@ -733,6 +820,29 @@ export function FilesView({
               </button>
             </div>
           </div>
+
+          {uploading && uploadProgress && (
+            <div
+              className="p-3 border-2 space-y-1.5"
+              style={{ borderColor: 'var(--accent-primary)', backgroundColor: 'var(--bg-surface)' }}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <span className="truncate">
+                  Uploading {uploadProgress.totalFiles > 1 ? `(${uploadProgress.completedFiles}/${uploadProgress.totalFiles}) ` : ''}
+                  {uploadProgress.fileName}
+                </span>
+                <span className="font-mono tabular-nums shrink-0" style={{ color: 'var(--accent-primary)' }}>
+                  {uploadProgress.percent}%
+                </span>
+              </div>
+              <div className="w-full h-2 overflow-hidden border" style={{ borderColor: 'var(--border-color)', backgroundColor: 'var(--bg-app)' }}>
+                <div
+                  className="h-full transition-all duration-150"
+                  style={{ width: `${Math.max(4, uploadProgress.percent)}%`, backgroundColor: 'var(--accent-primary)' }}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
             <VoiceInput
@@ -781,7 +891,7 @@ export function FilesView({
                   setSyncingList(false);
                 }
               }}
-              title="Refresh files from cloud database"
+              title="Refresh files from Google Drive vault"
               className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingList ? 'animate-spin' : ''}`} />
@@ -857,7 +967,7 @@ export function FilesView({
         </form>
       )}
 
-      {/* Delete Non-Empty Folder Confirmation */}
+      {/* Delete Folder Confirmation */}
       {deleteFolderTarget && !readOnly && (
         <div
           className="comic-panel p-4 sm:p-5 space-y-3"
@@ -868,21 +978,29 @@ export function FilesView({
               <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent-danger)' }}>
                 Delete Folder "{deleteFolderTarget.folder.name}"
               </div>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                This folder contains{' '}
-                {deleteFolderTarget.nestedFolders > 0 && (
-                  <strong style={{ color: 'var(--text-main)' }}>
-                    {deleteFolderTarget.nestedFolders} subfolder{deleteFolderTarget.nestedFolders === 1 ? '' : 's'}
-                  </strong>
-                )}
-                {deleteFolderTarget.nestedFolders > 0 && deleteFolderTarget.nestedFiles > 0 ? ' and ' : ''}
-                {deleteFolderTarget.nestedFiles > 0 && (
-                  <strong style={{ color: 'var(--text-main)' }}>
-                    {deleteFolderTarget.nestedFiles} file{deleteFolderTarget.nestedFiles === 1 ? '' : 's'}
-                  </strong>
-                )}
-                . Choose whether to permanently delete everything from the database or keep the contents one level up.
-              </p>
+              {deleteFolderTarget.nestedFolders === 0 && deleteFolderTarget.nestedFiles === 0 ? (
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  Are you sure you want to delete the empty folder{' '}
+                  <strong style={{ color: 'var(--text-main)' }}>"{deleteFolderTarget.folder.name}"</strong> from your
+                  Google Drive vault?
+                </p>
+              ) : (
+                <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                  This folder contains{' '}
+                  {deleteFolderTarget.nestedFolders > 0 && (
+                    <strong style={{ color: 'var(--text-main)' }}>
+                      {deleteFolderTarget.nestedFolders} subfolder{deleteFolderTarget.nestedFolders === 1 ? '' : 's'}
+                    </strong>
+                  )}
+                  {deleteFolderTarget.nestedFolders > 0 && deleteFolderTarget.nestedFiles > 0 ? ' and ' : ''}
+                  {deleteFolderTarget.nestedFiles > 0 && (
+                    <strong style={{ color: 'var(--text-main)' }}>
+                      {deleteFolderTarget.nestedFiles} file{deleteFolderTarget.nestedFiles === 1 ? '' : 's'}
+                    </strong>
+                  )}
+                  . Choose whether to permanently delete everything from your Google Drive vault or keep the contents one level up.
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -904,14 +1022,16 @@ export function FilesView({
             >
               Cancel
             </button>
-            <button
-              type="button"
-              disabled={deletingFolder}
-              onClick={() => void confirmDeleteFolder('move')}
-              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
-            >
-              Delete Folder Only (Keep Files)
-            </button>
+            {(deleteFolderTarget.nestedFolders > 0 || deleteFolderTarget.nestedFiles > 0) && (
+              <button
+                type="button"
+                disabled={deletingFolder}
+                onClick={() => void confirmDeleteFolder('move')}
+                className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+              >
+                Delete Folder Only (Keep Files)
+              </button>
+            )}
             <button
               type="button"
               disabled={deletingFolder}
@@ -919,7 +1039,71 @@ export function FilesView({
               className="comic-btn comic-btn-danger px-3.5 py-2 text-xs"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              {deletingFolder ? 'Deleting...' : 'Permanently Delete All'}
+              {deletingFolder
+                ? 'Deleting...'
+                : deleteFolderTarget.nestedFolders === 0 && deleteFolderTarget.nestedFiles === 0
+                  ? 'Permanently Delete'
+                  : 'Permanently Delete All'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Single File Confirmation */}
+      {deleteFileTarget && !readOnly && (
+        <div
+          className="comic-panel p-4 sm:p-5 space-y-3"
+          style={{ borderColor: 'var(--accent-danger)', backgroundColor: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent-danger)' }}>
+                Delete "{deleteFileTarget.title}"
+              </div>
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
+                {deleteFileTarget.storageKey?.startsWith('gdrive:')
+                  ? 'This will permanently delete this file from your Google Drive and remove it from your vault index. This action cannot be undone.'
+                  : 'This will permanently remove this file entry from your Google Drive vault index. This action cannot be undone.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={deletingFile}
+              onClick={() => setDeleteFileTarget(null)}
+              aria-label="Close delete file dialog"
+              className="p-1 hover:opacity-75 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingFile}
+              onClick={() => setDeleteFileTarget(null)}
+              className="comic-btn comic-btn-secondary px-3.5 py-2 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingFile}
+              onClick={async () => {
+                setDeletingFile(true);
+                try {
+                  await onDelete(deleteFileTarget);
+                  setDeleteFileTarget(null);
+                } catch {
+                  // toast handled by parent
+                } finally {
+                  setDeletingFile(false);
+                }
+              }}
+              className="comic-btn comic-btn-danger px-3.5 py-2 text-xs"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {deletingFile ? 'Deleting...' : 'Permanently Delete'}
             </button>
           </div>
         </div>
@@ -1273,11 +1457,13 @@ export function FilesView({
                         </div>
                         <h3 className="font-display text-xl font-bold leading-snug">{file.title}</h3>
                         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {(file.chunkCount ?? 0) > 0
-                            ? 'Stored in cloud DB'
-                            : file.storageKey
-                              ? 'Not in cloud DB yet'
-                              : 'Linked online'}
+                          {file.storageKey?.startsWith('gdrive:')
+                            ? 'Stored in Google Drive'
+                            : (file.chunkCount ?? 0) > 0
+                              ? 'Stored in cloud DB'
+                              : file.storageKey
+                                ? 'Not synced yet'
+                                : 'Linked online'}
                           {file.subject ? ` · ${file.subject}` : ''}
                         </p>
                         {showFlatAllFiles && (
@@ -1344,22 +1530,16 @@ export function FilesView({
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t-2" style={{ borderColor: 'var(--border-color)' }}>
                         <div className="flex items-center gap-2">
-                          {(file.storageKey || (file.chunkCount ?? 0) > 0) && (
-                            <button type="button" onClick={() => onPreview(file)} className="comic-btn comic-btn-primary px-3 py-1.5 text-xs">
-                              <Eye className="w-3.5 h-3.5" />
-                              Open
-                            </button>
-                          )}
                           {file.externalUrl && (
                             <a
                               href={file.externalUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={() => onExternalLinkVisit?.(file)}
-                              className="comic-btn comic-btn-secondary px-3 py-1.5 text-xs"
+                              className="comic-btn comic-btn-primary px-3 py-1.5 text-xs"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
-                              Link
+                              Open in Drive
                             </a>
                           )}
                         </div>
@@ -1378,7 +1558,7 @@ export function FilesView({
                             <button type="button" onClick={() => openEdit(file)} aria-label={`Edit ${file.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
-                            <button type="button" onClick={() => void onDelete(file)} aria-label={`Delete ${file.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
+                            <button type="button" onClick={() => setDeleteFileTarget(file)} aria-label={`Delete ${file.title}`} className="p-1.5 hover:opacity-75 cursor-pointer" style={{ color: 'var(--accent-danger)' }}>
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>

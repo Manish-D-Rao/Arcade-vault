@@ -127,46 +127,95 @@ export const CLOUD_CHUNK_CHARS = 720_000;
 export const MAX_CLOUD_CHUNKS = 220;
 export const MAX_CLOUD_FILE_BYTES = 100 * 1024 * 1024; // 100 MB
 
-function readBlobSliceAsBase64(slice: Blob): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        const commaIdx = reader.result.indexOf(',');
-        resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
-      } else {
-        reject(new Error('Could not encode file for cloud upload.'));
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const len = bytes.byteLength;
+  if (len === 0) return '';
+  const parts: string[] = [];
+  const BLOCK = 12288; // divisible by 3, keeps intermediate string concat tiny
+  let blockChars: string[] = [];
+
+  for (let i = 0; i < len; ) {
+    const end = Math.min(i + BLOCK, len);
+    blockChars = [];
+    for (; i + 2 < end; i += 3) {
+      const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+      blockChars.push(
+        B64_CHARS[(n >>> 18) & 63] +
+          B64_CHARS[(n >>> 12) & 63] +
+          B64_CHARS[(n >>> 6) & 63] +
+          B64_CHARS[n & 63]
+      );
+    }
+    if (end === len) {
+      const rem = len - i;
+      if (rem === 1) {
+        const n = bytes[i];
+        blockChars.push(B64_CHARS[n >>> 2] + B64_CHARS[(n & 3) << 4] + '==');
+        i += 1;
+      } else if (rem === 2) {
+        const n = (bytes[i] << 8) | bytes[i + 1];
+        blockChars.push(
+          B64_CHARS[n >>> 10] + B64_CHARS[(n >>> 4) & 63] + B64_CHARS[(n & 15) << 2] + '='
+        );
+        i += 2;
       }
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('Could not read file.'));
-    reader.readAsDataURL(slice);
-  });
+    }
+    parts.push(blockChars.join(''));
+  }
+
+  return parts.join('');
+}
+
+export function getCloudChunkCount(byteSize: number): number {
+  if (byteSize <= 0) {
+    throw new Error('Cannot upload an empty file.');
+  }
+  if (byteSize > MAX_CLOUD_FILE_BYTES) {
+    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
+  }
+  const count = Math.ceil(byteSize / CLOUD_CHUNK_RAW_BYTES);
+  if (count > MAX_CLOUD_CHUNKS) {
+    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
+  }
+  return count;
+}
+
+export async function encodeCloudChunkAt(blob: Blob, chunkIndex: number): Promise<string> {
+  const start = chunkIndex * CLOUD_CHUNK_RAW_BYTES;
+  const end = Math.min(blob.size, start + CLOUD_CHUNK_RAW_BYTES);
+  if (start >= end) return '';
+  const buffer = await blob.slice(start, end).arrayBuffer();
+  return uint8ArrayToBase64(new Uint8Array(buffer));
+}
+
+export async function encodeCloudChunkRange(
+  blob: Blob,
+  startIndex: number,
+  count: number
+): Promise<string[]> {
+  const indices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const idx = startIndex + i;
+    if (idx * CLOUD_CHUNK_RAW_BYTES < blob.size) {
+      indices.push(idx);
+    }
+  }
+  return Promise.all(indices.map((idx) => encodeCloudChunkAt(blob, idx)));
 }
 
 export async function blobToBase64Chunks(blob: Blob): Promise<string[]> {
-  if (blob.size <= 0) {
-    throw new Error('Cannot upload an empty file.');
+  const total = getCloudChunkCount(blob.size);
+  const chunks: string[] = new Array<string>(total);
+  const STEP = 4;
+  for (let start = 0; start < total; start += STEP) {
+    const batch = await encodeCloudChunkRange(blob, start, STEP);
+    batch.forEach((b64, offset) => {
+      chunks[start + offset] = b64;
+    });
   }
-  if (blob.size > MAX_CLOUD_FILE_BYTES) {
-    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
-  }
-
-  const chunks: string[] = [];
-  for (let offset = 0; offset < blob.size; offset += CLOUD_CHUNK_RAW_BYTES) {
-    const slice = blob.slice(offset, Math.min(blob.size, offset + CLOUD_CHUNK_RAW_BYTES));
-    const b64 = await readBlobSliceAsBase64(slice);
-    if (b64.length > 0) {
-      chunks.push(b64);
-    }
-  }
-
-  if (chunks.length === 0) {
-    throw new Error('Cannot upload an empty file.');
-  }
-  if (chunks.length > MAX_CLOUD_CHUNKS) {
-    throw new Error('File exceeds the 100 MB cloud DB limit. Compress it or attach a Google Drive link instead.');
-  }
-  return chunks;
+  return chunks.filter((c) => c.length > 0);
 }
 
 function decodeBase64ToBytes(b64: string): Uint8Array<ArrayBuffer> {

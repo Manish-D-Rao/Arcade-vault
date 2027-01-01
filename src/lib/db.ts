@@ -15,7 +15,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { base64ChunksToBlob, MAX_CLOUD_CHUNKS } from './fileVault';
+import {
+  base64ChunksToBlob,
+  encodeCloudChunkAt,
+  getCloudChunkCount,
+  MAX_CLOUD_CHUNKS,
+} from './fileVault';
 import {
   clampTags,
   computeRank,
@@ -562,35 +567,31 @@ export async function deleteInterviewItem(uid: string, id: string): Promise<void
 
 /* ---------- File / Paper Metadata CRUD ---------- */
 
-export async function saveFileRecord(
-  uid: string,
-  input: {
-    id?: string;
-    mode?: 'create' | 'update';
-    title: string;
-    fileName: string;
-    mimeType: string;
-    kind: FileKind;
-    sizeBytes: number;
-    subject: string;
-    notes: string;
-    tags: string[];
-    externalUrl: string;
-    storageKey: string;
-    folderId?: string;
-    chunkCount?: number;
-  }
-): Promise<FileRecord> {
-  const id = input.id && isValidId(input.id) ? input.id : makeDocId('file');
-  const isUpdate = input.mode ? input.mode === 'update' : Boolean(input.id);
-  const path = `users/${uid}/files/${id}`;
+export interface FileRecordInput {
+  id?: string;
+  mode?: 'create' | 'update';
+  title: string;
+  fileName: string;
+  mimeType: string;
+  kind: FileKind;
+  sizeBytes: number;
+  subject: string;
+  notes: string;
+  tags: string[];
+  externalUrl: string;
+  storageKey: string;
+  folderId?: string;
+  chunkCount?: number;
+}
+
+function buildCleanFileRecord(uid: string, input: FileRecordInput) {
   const cleanUrl = isSafeHttpUrl(input.externalUrl) ? sanitizeStr(input.externalUrl, MAX_LEN.url) : '';
   const cleanFolderId = input.folderId && isValidId(input.folderId) ? input.folderId : '';
   const cleanChunkCount =
     typeof input.chunkCount === 'number' && Number.isFinite(input.chunkCount)
       ? Math.max(0, Math.min(MAX_CLOUD_CHUNKS, Math.floor(input.chunkCount)))
       : undefined;
-  const clean = {
+  return {
     ownerId: uid,
     title: sanitizeStr(input.title, MAX_LEN.fileTitle) || 'Untitled Resource',
     fileName: sanitizeStr(input.fileName, MAX_LEN.fileName),
@@ -605,6 +606,13 @@ export async function saveFileRecord(
     folderId: cleanFolderId,
     ...(cleanChunkCount !== undefined ? { chunkCount: cleanChunkCount } : {}),
   };
+}
+
+export async function saveFileRecord(uid: string, input: FileRecordInput): Promise<FileRecord> {
+  const id = input.id && isValidId(input.id) ? input.id : makeDocId('file');
+  const isUpdate = input.mode ? input.mode === 'update' : Boolean(input.id);
+  const path = `users/${uid}/files/${id}`;
+  const clean = buildCleanFileRecord(uid, input);
   try {
     const ref = doc(db, 'users', uid, 'files', id);
     if (isUpdate) {
@@ -622,12 +630,16 @@ export async function saveFileRecord(
         folderId: clean.folderId,
         updatedAt: serverTimestamp(),
       };
-      if (cleanChunkCount !== undefined) {
-        patch.chunkCount = cleanChunkCount;
+      if (clean.chunkCount !== undefined) {
+        patch.chunkCount = clean.chunkCount;
       }
-      await updateDoc(ref, patch);
+      await withWriteTimeout(updateDoc(ref, patch), 'Updating file metadata', 12_000);
     } else {
-      await setDoc(ref, { ...clean, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await withWriteTimeout(
+        setDoc(ref, { ...clean, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }),
+        'Saving file metadata',
+        12_000
+      );
     }
     return { id, ...clean, updatedAtMs: Date.now() };
   } catch (error) {
@@ -649,6 +661,18 @@ async function deleteAllFileChunks(uid: string, fileId: string): Promise<void> {
   }
 }
 
+async function deleteKnownFileChunks(uid: string, fileId: string, count: number): Promise<void> {
+  if (count <= 0) return;
+  for (let start = 0; start < count; start += 400) {
+    const delBatch = writeBatch(db);
+    const end = Math.min(count, start + 400);
+    for (let i = start; i < end; i++) {
+      delBatch.delete(doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${i}`));
+    }
+    await delBatch.commit();
+  }
+}
+
 export async function deleteCloudFileChunks(uid: string, fileId: string): Promise<void> {
   const path = `users/${uid}/files/${fileId}/chunks`;
   try {
@@ -658,32 +682,231 @@ export async function deleteCloudFileChunks(uid: string, fileId: string): Promis
   }
 }
 
-export async function saveCloudFileChunks(uid: string, fileId: string, chunks: string[]): Promise<void> {
+const CHUNK_WRITE_CONCURRENCY = 4; // 4 * ~720 KB (~2.88 MB) keeps WebChannel fast without mega-batch stalls
+const CHUNK_WRITE_TIMEOUT_MS = 35_000;
+
+function withWriteTimeout<T>(promise: Promise<T>, label: string, timeoutMs = CHUNK_WRITE_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(`${label} timed out. Check your internet connection and try again.`));
+    }, timeoutMs);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function runConcurrentTasks<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= items.length) break;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+}
+
+export async function uploadCloudFileWithRecord(
+  uid: string,
+  blob: Blob,
+  input: Omit<FileRecordInput, 'mode' | 'chunkCount'>,
+  onProgress?: (completedChunks: number, totalChunks: number) => void
+): Promise<FileRecord> {
+  const totalChunks = getCloudChunkCount(blob.size);
+  const id = input.id && isValidId(input.id) ? input.id : makeFileDocId();
+  const path = `users/${uid}/files/${id}`;
+  const clean = buildCleanFileRecord(uid, { ...input, id, chunkCount: totalChunks });
+  const fileRef = doc(db, 'users', uid, 'files', id);
+
+  let completedChunks = 0;
+  onProgress?.(0.05, totalChunks);
+
+  const headIndices: number[] = [];
+  for (let i = 0; i < totalChunks - 1; i++) {
+    headIndices.push(i);
+  }
+
+  try {
+    if (headIndices.length > 0) {
+      await runConcurrentTasks(headIndices, CHUNK_WRITE_CONCURRENCY, async (index) => {
+        const chunkData = await encodeCloudChunkAt(blob, index);
+        const ts = serverTimestamp();
+        const chunkRef = doc(db, 'users', uid, 'files', id, 'chunks', `chunk_${index}`);
+        await withWriteTimeout(
+          setDoc(chunkRef, {
+            ownerId: uid,
+            fileId: id,
+            index,
+            data: chunkData,
+            createdAt: ts,
+            updatedAt: ts,
+          }),
+          `Uploading chunk ${index + 1}`
+        );
+        completedChunks += 1;
+        onProgress?.(completedChunks, totalChunks);
+      });
+    }
+
+    // Atomic final commit writes last chunk (~720 KB max) + FileRecord metadata together
+    const lastIndex = totalChunks - 1;
+    const lastData = await encodeCloudChunkAt(blob, lastIndex);
+    const ts = serverTimestamp();
+    const finalBatch = writeBatch(db);
+    finalBatch.set(doc(db, 'users', uid, 'files', id, 'chunks', `chunk_${lastIndex}`), {
+      ownerId: uid,
+      fileId: id,
+      index: lastIndex,
+      data: lastData,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    finalBatch.set(fileRef, { ...clean, createdAt: ts, updatedAt: ts });
+    await withWriteTimeout(finalBatch.commit(), 'Saving file record');
+
+    completedChunks += 1;
+    onProgress?.(totalChunks, totalChunks);
+    return { id, ...clean, updatedAtMs: Date.now() };
+  } catch (error) {
+    await deleteAllFileChunks(uid, id).catch(() => undefined);
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function replaceCloudFileWithRecord(
+  uid: string,
+  fileId: string,
+  blob: Blob,
+  input: Omit<FileRecordInput, 'id' | 'mode' | 'chunkCount'>,
+  previousChunkCount?: number,
+  onProgress?: (completedChunks: number, totalChunks: number) => void
+): Promise<FileRecord> {
+  const totalChunks = getCloudChunkCount(blob.size);
+  const path = `users/${uid}/files/${fileId}`;
+  const clean = buildCleanFileRecord(uid, { ...input, id: fileId, chunkCount: totalChunks });
+  const fileRef = doc(db, 'users', uid, 'files', fileId);
+
+  try {
+    if (typeof previousChunkCount === 'number') {
+      if (previousChunkCount > 0) {
+        await deleteKnownFileChunks(uid, fileId, previousChunkCount);
+      }
+    } else {
+      await deleteAllFileChunks(uid, fileId);
+    }
+
+    let completedChunks = 0;
+    onProgress?.(0.05, totalChunks);
+
+    const headIndices: number[] = [];
+    for (let i = 0; i < totalChunks - 1; i++) {
+      headIndices.push(i);
+    }
+
+    if (headIndices.length > 0) {
+      await runConcurrentTasks(headIndices, CHUNK_WRITE_CONCURRENCY, async (index) => {
+        const chunkData = await encodeCloudChunkAt(blob, index);
+        const ts = serverTimestamp();
+        const chunkRef = doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${index}`);
+        await withWriteTimeout(
+          setDoc(chunkRef, {
+            ownerId: uid,
+            fileId,
+            index,
+            data: chunkData,
+            createdAt: ts,
+            updatedAt: ts,
+          }),
+          `Replacing chunk ${index + 1}`
+        );
+        completedChunks += 1;
+        onProgress?.(completedChunks, totalChunks);
+      });
+    }
+
+    const lastIndex = totalChunks - 1;
+    const lastData = await encodeCloudChunkAt(blob, lastIndex);
+    const ts = serverTimestamp();
+    const finalBatch = writeBatch(db);
+    finalBatch.set(doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${lastIndex}`), {
+      ownerId: uid,
+      fileId,
+      index: lastIndex,
+      data: lastData,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    finalBatch.update(fileRef, {
+      title: clean.title,
+      fileName: clean.fileName,
+      mimeType: clean.mimeType,
+      kind: clean.kind,
+      sizeBytes: clean.sizeBytes,
+      subject: clean.subject,
+      notes: clean.notes,
+      tags: clean.tags,
+      externalUrl: clean.externalUrl,
+      storageKey: clean.storageKey,
+      folderId: clean.folderId,
+      chunkCount: totalChunks,
+      updatedAt: ts,
+    });
+    await withWriteTimeout(finalBatch.commit(), 'Updating file record');
+
+    completedChunks += 1;
+    onProgress?.(totalChunks, totalChunks);
+    return { id: fileId, ...clean, updatedAtMs: Date.now() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function saveCloudFileChunks(
+  uid: string,
+  fileId: string,
+  chunks: string[],
+  previousChunkCount?: number
+): Promise<void> {
   const path = `users/${uid}/files/${fileId}/chunks`;
   try {
-    // Delete any existing chunks first when replacing a file
-    await deleteAllFileChunks(uid, fileId);
+    if (typeof previousChunkCount === 'number') {
+      if (previousChunkCount > 0) {
+        await deleteKnownFileChunks(uid, fileId, previousChunkCount);
+      }
+    } else {
+      await deleteAllFileChunks(uid, fileId);
+    }
 
-    // Write chunks in batches of 5 (~3.6 MB max per batch, safely under Firestore 10 MiB write batch cap)
-    const BATCH_SIZE = 5;
-    for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
-      const batchWrite = writeBatch(db);
+    const indices = chunks.map((_, idx) => idx);
+    await runConcurrentTasks(indices, CHUNK_WRITE_CONCURRENCY, async (index) => {
       const ts = serverTimestamp();
-      const slice = chunks.slice(start, start + BATCH_SIZE);
-      slice.forEach((chunkData, offset) => {
-        const index = start + offset;
-        const chunkRef = doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${index}`);
-        batchWrite.set(chunkRef, {
+      const chunkRef = doc(db, 'users', uid, 'files', fileId, 'chunks', `chunk_${index}`);
+      await withWriteTimeout(
+        setDoc(chunkRef, {
           ownerId: uid,
           fileId,
           index,
-          data: chunkData,
+          data: chunks[index],
           createdAt: ts,
           updatedAt: ts,
-        });
-      });
-      await batchWrite.commit();
-    }
+        }),
+        `Uploading chunk ${index + 1}`
+      );
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

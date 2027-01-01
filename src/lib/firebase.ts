@@ -1,13 +1,93 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  doc,
+  type Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
+const firestoreDatabaseId =
+  'firestoreDatabaseId' in firebaseConfig &&
+  typeof (firebaseConfig as { firestoreDatabaseId?: unknown }).firestoreDatabaseId === 'string' &&
+  (firebaseConfig as { firestoreDatabaseId: string }).firestoreDatabaseId
+    ? (firebaseConfig as { firestoreDatabaseId: string }).firestoreDatabaseId
+    : 'ai-studio-4f9f3509-522a-44d2-84e2-99d33c29f136';
+
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+let firestoreInstance: Firestore;
+try {
+  firestoreInstance = initializeFirestore(
+    app,
+    { experimentalForceLongPolling: true },
+    firestoreDatabaseId
+  );
+} catch {
+  firestoreInstance = getFirestore(app, firestoreDatabaseId);
+}
+export const db = firestoreInstance;
 export const auth = getAuth(app);
+
+export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+
 const googleProvider = new GoogleAuthProvider();
+SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+// Strict in-memory token cache (never stored in localStorage or sessionStorage)
+let cachedDriveToken: string | null = null;
+const driveTokenListeners = new Set<(hasToken: boolean) => void>();
+
+function setCachedDriveToken(next: string | null) {
+  cachedDriveToken = next;
+  const connected = Boolean(next);
+  driveTokenListeners.forEach((cb) => cb(connected));
+}
+
+onAuthStateChanged(auth, (u) => {
+  if (!u) {
+    setCachedDriveToken(null);
+  }
+});
+
+export function subscribeDriveToken(cb: (connected: boolean) => void): () => void {
+  driveTokenListeners.add(cb);
+  cb(Boolean(cachedDriveToken));
+  return () => {
+    driveTokenListeners.delete(cb);
+  };
+}
+
+export function getDriveAccessToken(): string | null {
+  return cachedDriveToken;
+}
+
+export function clearDriveAccessToken(): void {
+  setCachedDriveToken(null);
+}
+
+export async function connectGoogleDrive(): Promise<string> {
+  const driveProvider = new GoogleAuthProvider();
+  SCOPES.forEach((scope) => driveProvider.addScope(scope));
+  if (auth.currentUser?.email) {
+    driveProvider.setCustomParameters({ login_hint: auth.currentUser.email });
+  }
+  const result = await signInWithPopup(auth, driveProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Could not obtain Google Drive permission token. Please try again.');
+  }
+  setCachedDriveToken(credential.accessToken);
+  return credential.accessToken;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -72,11 +152,15 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+  const result = await signInWithPopup(auth, googleProvider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken) {
+    setCachedDriveToken(credential.accessToken);
+  }
+  return result;
 }
 
 export async function signOutUser() {
+  setCachedDriveToken(null);
   return signOut(auth);
 }
-
-void testConnection();
