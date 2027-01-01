@@ -140,7 +140,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() > 0 && data.title.size() <= 160
         && data.fileName is string && data.fileName.size() <= 200
         && data.mimeType is string && data.mimeType.size() <= 120
-        && data.kind in ['PDF', 'Image', 'Code', 'Text', 'Link']
+        && data.kind in ['PDF', 'Word', 'Image', 'Code', 'Text', 'Link']
         && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 500000000
         && data.subject is string && data.subject.size() <= 80
         && data.notes is string && data.notes.size() <= 4000

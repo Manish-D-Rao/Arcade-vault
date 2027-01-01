@@ -3,6 +3,7 @@ import { Download, ExternalLink, RefreshCw, Trash2, X } from 'lucide-react';
 import { loadCloudFileBlob } from '../lib/db';
 import { formatBytes } from '../lib/fileVault';
 import type { FileRecord } from '../types';
+import { ImageViewer, PdfCanvasReader, TextDocReader, WordDocReader } from './FileReaders';
 
 interface FilePreviewModalProps {
   file: FileRecord | null;
@@ -12,6 +13,42 @@ interface FilePreviewModalProps {
   onDelete: (record: FileRecord) => Promise<void>;
 }
 
+type ReaderMode = 'pdf' | 'word' | 'image' | 'text' | 'other';
+
+function detectReaderMode(file: FileRecord): ReaderMode {
+  const ext = file.fileName.toLowerCase().split('.').pop() ?? '';
+  const mime = file.mimeType.toLowerCase();
+
+  if (file.kind === 'PDF' || mime === 'application/pdf' || ext === 'pdf') {
+    return 'pdf';
+  }
+  if (
+    file.kind === 'Word' ||
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    mime === 'application/msword' ||
+    ext === 'docx' ||
+    ext === 'doc'
+  ) {
+    return 'word';
+  }
+  if (
+    file.kind === 'Image' ||
+    mime.startsWith('image/') ||
+    ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp'].includes(ext)
+  ) {
+    return 'image';
+  }
+  if (
+    file.kind === 'Text' ||
+    file.kind === 'Code' ||
+    mime.startsWith('text/') ||
+    ['txt', 'md', 'markdown', 'csv', 'json', 'log', 'xml', 'yaml', 'yml', 'c', 'cpp', 'java', 'py', 'js', 'ts', 'sql', 'html', 'css'].includes(ext)
+  ) {
+    return 'text';
+  }
+  return 'other';
+}
+
 export function FilePreviewModal({
   file,
   readOnly = false,
@@ -19,6 +56,7 @@ export function FilePreviewModal({
   onReplace,
   onDelete,
 }: FilePreviewModalProps) {
+  const [blob, setBlob] = useState<Blob | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -49,18 +87,22 @@ export function FilePreviewModal({
       setLoading(true);
       setMissingInCloud(false);
       setCloudError(null);
+      setBlob(null);
       try {
-        const blob = await loadCloudFileBlob(ownerId, fileId, mimeType);
+        const fetched = await loadCloudFileBlob(ownerId, fileId, mimeType);
         if (!active) return;
-        if (blob) {
-          url = URL.createObjectURL(blob);
+        if (fetched) {
+          url = URL.createObjectURL(fetched);
+          setBlob(fetched);
           setObjectUrl(url);
         } else {
+          setBlob(null);
           setObjectUrl(null);
           setMissingInCloud(true);
         }
       } catch (err) {
         if (active) {
+          setBlob(null);
           setObjectUrl(null);
           setMissingInCloud(true);
           let detail = err instanceof Error ? err.message : 'Could not fetch file from cloud.';
@@ -87,6 +129,7 @@ export function FilePreviewModal({
   if (!file) return null;
 
   const isSyncedInCloud = (file.chunkCount ?? 0) > 0;
+  const readerMode = detectReaderMode(file);
 
   const handleDownload = () => {
     if (!objectUrl) return;
@@ -98,12 +141,12 @@ export function FilePreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4"
       style={{ backgroundColor: 'rgba(5, 7, 13, 0.78)' }}
       onClick={onClose}
     >
       <div
-        className="comic-panel w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+        className="comic-panel w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -132,42 +175,20 @@ export function FilePreviewModal({
         <div className="flex-1 min-h-[340px] p-4 overflow-auto flex flex-col items-center justify-center gap-3" style={{ backgroundColor: 'var(--bg-recessed)' }}>
           {loading ? (
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Loading file from database...</p>
-          ) : objectUrl && file.kind === 'Image' ? (
-            <img
-              src={objectUrl}
-              alt={file.title}
-              referrerPolicy="no-referrer"
-              className="max-h-[62vh] max-w-full rounded-lg border-2 object-contain"
-              style={{ borderColor: 'var(--ink)' }}
-            />
-          ) : objectUrl && file.kind === 'PDF' ? (
-            <>
-              <iframe
-                src={objectUrl}
-                title={file.title}
-                className="w-full h-[58vh] rounded-lg border-2 bg-white"
-                style={{ borderColor: 'var(--ink)' }}
-              />
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <a
-                  href={objectUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="comic-btn comic-btn-secondary px-3.5 py-1.5 text-xs"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Open PDF Fullscreen
-                </a>
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  className="comic-btn comic-btn-primary px-3.5 py-1.5 text-xs"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download PDF
-                </button>
-              </div>
-            </>
+          ) : blob && objectUrl && readerMode === 'pdf' ? (
+            <PdfCanvasReader blob={blob} title={file.title} />
+          ) : blob && readerMode === 'word' ? (
+            <WordDocReader blob={blob} fileName={file.fileName} />
+          ) : objectUrl && readerMode === 'image' ? (
+            <ImageViewer objectUrl={objectUrl} title={file.title} />
+          ) : blob && readerMode === 'text' ? (
+            <TextDocReader blob={blob} />
+          ) : blob && objectUrl ? (
+            <div className="max-w-md text-center space-y-3 p-6">
+              <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                This file type ({file.fileName || file.mimeType}) has no built-in preview reader. Use Download below to open it on your device.
+              </p>
+            </div>
           ) : (
             <div className="max-w-md text-center space-y-3 p-6">
               <p className="text-sm leading-relaxed" style={{ color: cloudError ? 'var(--accent-danger)' : 'var(--text-muted)' }}>

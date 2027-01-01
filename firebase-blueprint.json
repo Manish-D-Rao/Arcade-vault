@@ -359,7 +359,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["PDF", "Image", "Code", "Text", "Link"]
+          "enum": ["PDF", "Word", "Image", "Code", "Text", "Link"]
         },
         "sizeBytes": {
           "type": "number"

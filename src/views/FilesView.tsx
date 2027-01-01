@@ -73,6 +73,7 @@ const FILE_DRAG_MIME = 'application/x-arcade-file-id';
 function kindIcon(kind: FileKind) {
   if (kind === 'Image') return <FileImage className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />;
   if (kind === 'Code') return <FileCode2 className="w-5 h-5" style={{ color: 'var(--accent-success)' }} />;
+  if (kind === 'Word') return <FileText className="w-5 h-5" style={{ color: 'var(--accent-secondary)' }} />;
   if (kind === 'Link') return <Link2 className="w-5 h-5" style={{ color: 'var(--accent-warn)' }} />;
   return <FileText className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />;
 }
@@ -691,7 +692,7 @@ export function FilesView({
                 </span>
               </div>
               <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                Upload papers (PDF), screenshots (PNG/JPG), code files, or notes up to 100 MB directly into your active folder—synced to the cloud for access on any device.
+                Upload PDFs, Word (.docx), screenshots (PNG/JPG), code files, or text up to 100 MB directly into your active folder—stored in the cloud DB with built-in read-only viewers on any device.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">

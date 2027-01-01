@@ -8,7 +8,7 @@ export type LabStatus = 'Draft' | 'Tested' | 'Viva Ready';
 export type InterviewCategory = 'DSA' | 'Core CS' | 'HR' | 'Projects';
 export type InterviewDifficulty = 'Easy' | 'Medium' | 'Hard';
 export type InterviewStatus = 'To Prep' | 'Practicing' | 'Confident';
-export type FileKind = 'PDF' | 'Image' | 'Code' | 'Text' | 'Link';
+export type FileKind = 'PDF' | 'Word' | 'Image' | 'Code' | 'Text' | 'Link';
 export type FunKind = 'Meme Note' | 'Link' | 'Playlist' | 'Video' | 'Image';
 
 export const DAYS: DayOfWeek[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -18,7 +18,7 @@ export const LAB_STATUSES: LabStatus[] = ['Draft', 'Tested', 'Viva Ready'];
 export const INTERVIEW_CATEGORIES: InterviewCategory[] = ['DSA', 'Core CS', 'HR', 'Projects'];
 export const INTERVIEW_DIFFICULTIES: InterviewDifficulty[] = ['Easy', 'Medium', 'Hard'];
 export const INTERVIEW_STATUSES: InterviewStatus[] = ['To Prep', 'Practicing', 'Confident'];
-export const FILE_KINDS: FileKind[] = ['PDF', 'Image', 'Code', 'Text', 'Link'];
+export const FILE_KINDS: FileKind[] = ['PDF', 'Word', 'Image', 'Code', 'Text', 'Link'];
 export const FUN_KINDS: FunKind[] = ['Meme Note', 'Link', 'Playlist', 'Video', 'Image'];
 
 /** Exact bounds mirrored verbatim from firebase-blueprint.json & firestore.rules */

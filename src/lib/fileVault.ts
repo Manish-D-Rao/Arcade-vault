@@ -73,6 +73,7 @@ export type ClassifiedFile =
   | { route: 'code'; language: LabLanguage; kind: FileKind }
   | { route: 'text'; kind: FileKind }
   | { route: 'pdf'; kind: FileKind }
+  | { route: 'word'; kind: FileKind }
   | { route: 'image'; kind: FileKind }
   | { route: 'other'; kind: FileKind };
 
@@ -87,6 +88,14 @@ export function classifyUploadedFile(file: File): ClassifiedFile {
   }
   if (mime === 'application/pdf' || ext === 'pdf') {
     return { route: 'pdf', kind: 'PDF' };
+  }
+  if (
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    mime === 'application/msword' ||
+    ext === 'docx' ||
+    ext === 'doc'
+  ) {
+    return { route: 'word', kind: 'Word' };
   }
   if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) {
     return { route: 'image', kind: 'Image' };
